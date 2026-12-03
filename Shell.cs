@@ -223,6 +223,21 @@ internal static class Shell
             }
         }
 
+        // Some icons (Wilcom's) come back with straight, not premultiplied, alpha: the nearly transparent
+        // pixels around them still hold full white. Read as Pbgra32 that is a white box behind the icon.
+        // A color brighter than its own alpha can't be premultiplied, so that gives it away.
+        bool straight = false;
+        for (int i = 0; i < px.Length; i += 4)
+            if (px[i] > px[i + 3] || px[i + 1] > px[i + 3] || px[i + 2] > px[i + 3]) { straight = true; break; }
+        if (straight)
+            for (int i = 0; i < px.Length; i += 4)
+            {
+                int a = px[i + 3];
+                px[i] = (byte)(px[i] * a / 255);
+                px[i + 1] = (byte)(px[i + 1] * a / 255);
+                px[i + 2] = (byte)(px[i + 2] * a / 255);
+            }
+
         BitmapSource bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, px, w * 4);
         int side = Math.Max(maxX - minX + 1, maxY - minY + 1);
         if (side < w * 0.6)
