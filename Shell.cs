@@ -112,6 +112,53 @@ internal static class Shell
 
     public static void ForgetIcon(string parsingName) => iconCache.Remove(parsingName);
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint ExtractIconEx(string file, int index, IntPtr[]? large, IntPtr[]? small, uint count);
+    [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] private static extern IntPtr GetClassLongPtr(IntPtr h, int index);
+
+    private static readonly Dictionary<string, bool> exeIcons = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether an .exe carries any icon. Some don't (Wilcom's ES.EXE): the shell then draws the generic
+    /// program icon, and the real one only exists on the running window (see <see cref="WindowIcon"/>).
+    /// </summary>
+    public static bool ExeHasIcon(string path)
+    {
+        if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return true;
+        if (!exeIcons.TryGetValue(path, out bool has))
+        {
+            try { has = ExtractIconEx(path, -1, null, null, 0) > 0; }
+            catch { has = true; }
+            exeIcons[path] = has;
+        }
+        return has;
+    }
+
+    /// <summary>
+    /// The icon a window shows itself (what the taskbar uses): WM_GETICON, else the one registered with its
+    /// window class. The handles belong to the app; they are only copied here, never destroyed. UI thread.
+    /// </summary>
+    public static ImageSource? WindowIcon(IntPtr hwnd)
+    {
+        IntPtr icon = IntPtr.Zero;
+        foreach (int type in new[] { 1 /* ICON_BIG */, 2 /* ICON_SMALL2 */, 0 /* ICON_SMALL */ })
+        {
+            // A hung app must not freeze the Dock: 200 ms at most.
+            if (Native.SendMessageTimeout(hwnd, 0x7F /* WM_GETICON */, (IntPtr)type, IntPtr.Zero, 0x2 /* SMTO_ABORTIFHUNG */, 200, out icon) != IntPtr.Zero && icon != IntPtr.Zero) break;
+            icon = IntPtr.Zero;
+        }
+        if (icon == IntPtr.Zero) icon = GetClassLongPtr(hwnd, -14 /* GCLP_HICON */);
+        if (icon == IntPtr.Zero) icon = GetClassLongPtr(hwnd, -34 /* GCLP_HICONSM */);
+        if (icon == IntPtr.Zero) return null;
+        try
+        {
+            var img = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            img.Freeze();
+            return img;
+        }
+        catch { return null; }
+    }
+
     public static void ClearIconCache() => iconCache.Clear();
 
     private static BitmapSource? LoadIcon(string name, int size)
@@ -326,6 +373,60 @@ internal static class Shell
     public static void OpenAumid(string aumid) => Open("explorer.exe", @"shell:AppsFolder\" + aumid);
 
     public static void Reveal(string path) => Open("explorer.exe", $"/select,\"{path}\"");
+
+    private static readonly Dictionary<string, string?> iconShortcuts = new(StringComparer.OrdinalIgnoreCase);
+    private static List<(string lnk, string target)>? shortcuts;
+
+    /// <summary>Result of <see cref="FindIconShortcut"/> if it already ran for this exe.</summary>
+    public static bool TryIconShortcut(string exe, out string? lnk)
+    {
+        lock (iconShortcuts) return iconShortcuts.TryGetValue(exe, out lnk);
+    }
+
+    /// <summary>
+    /// For an exe with no icon of its own: the Start menu (or desktop) shortcut that shows the app's icon.
+    /// One aimed at the exe itself, else one aimed at another program in the same folder whose name shares a
+    /// word with the app: Wilcom's shortcut starts a loader (DESLOADR.EXE) that opens ES.EXE, and only the
+    /// shortcut carries the big icon. Reads every shortcut once (WScript.Shell): call it off the UI thread.
+    /// </summary>
+    public static string? FindIconShortcut(string exe, string appName)
+    {
+        if (TryIconShortcut(exe, out var known)) return known;
+        lock (iconShortcuts)
+        {
+            shortcuts ??= ReadShortcuts();
+            string dir = Path.GetDirectoryName(exe) ?? "";
+            var words = (appName + " " + Path.GetFileNameWithoutExtension(exe))
+                .Split(new[] { ' ', '-', '_', '.' }, StringSplitOptions.RemoveEmptyEntries)
+                .Where(w => w.Length >= 4).ToList();
+            string? found = shortcuts.FirstOrDefault(s => s.target.Equals(exe, StringComparison.OrdinalIgnoreCase)).lnk
+                ?? shortcuts.FirstOrDefault(s =>
+                    string.Equals(Path.GetDirectoryName(s.target), dir, StringComparison.OrdinalIgnoreCase) &&
+                    words.Any(w => Path.GetFileNameWithoutExtension(s.lnk).Contains(w, StringComparison.OrdinalIgnoreCase))).lnk;
+            iconShortcuts[exe] = found;
+            return found;
+        }
+    }
+
+    private static List<(string, string)> ReadShortcuts()
+    {
+        var list = new List<(string, string)>();
+        foreach (var root in new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+        })
+        {
+            if (!Directory.Exists(root)) continue;
+            try
+            {
+                foreach (var lnk in Directory.EnumerateFiles(root, "*.lnk", SearchOption.AllDirectories))
+                    if (ResolveShortcut(lnk) is { } target && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) list.Add((lnk, target));
+            }
+            catch (Exception ex) { App.Log(ex); }
+        }
+        return list;
+    }
 
     /// <summary>Resolves a .lnk to its target path; null if it is not a file shortcut.</summary>
     public static string? ResolveShortcut(string lnk)

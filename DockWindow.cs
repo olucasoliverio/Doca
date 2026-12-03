@@ -325,7 +325,7 @@ internal sealed class DockWindow : Window
                 cfg.Save();
             }
             SetName(it, p.Name ?? it.App?.Name ?? (p.Aumid != null ? Shell.DisplayName(@"shell:AppsFolder\" + p.Aumid) : null) ?? Shell.AppName(p.ResolvedPath ?? p.Path ?? ""));
-            SetIcon(it, p.Aumid != null ? @"shell:AppsFolder\" + p.Aumid : p.ResolvedPath ?? p.Path ?? "");
+            SetIcon(it, p.Aumid != null ? @"shell:AppsFolder\" + p.Aumid : p.ResolvedPath ?? p.Path ?? "", it.App);
             desired.Add(it);
         }
 
@@ -337,7 +337,7 @@ internal sealed class DockWindow : Window
             it.Pin = null;
             it.App = a;
             SetName(it, a.Name);
-            SetIcon(it, a.Aumid != null ? @"shell:AppsFolder\" + a.Aumid : a.ExePath ?? "");
+            SetIcon(it, a.Aumid != null ? @"shell:AppsFolder\" + a.Aumid : a.ExePath ?? "", a);
             desired.Add(it);
         }
 
@@ -369,8 +369,35 @@ internal sealed class DockWindow : Window
         it.Label = null;
     }
 
-    private void SetIcon(DockItem it, string source)
+    private void SetIcon(DockItem it, string source, RunningApp? app = null)
     {
+        // An exe without any icon of its own (Wilcom): the icon of its Start menu shortcut (big), found in the
+        // background; until then, or without one, the open window's icon, like the taskbar shows.
+        if (source.Length > 0 && !Shell.ExeHasIcon(source))
+        {
+            if (Shell.TryIconShortcut(source, out var lnk))
+            {
+                if (lnk != null) source = lnk;
+            }
+            else
+            {
+                string exe = source, name = it.Name;
+                Task.Run(() => Shell.FindIconShortcut(exe, name)).ContinueWith(t =>
+                    Dispatcher.BeginInvoke(() => { if (t.Result != null && it.IconSource?.EndsWith(exe) == true) SetIcon(it, exe, app); }));
+            }
+            if (source.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && app is { Windows.Count: > 0 })
+            {
+                string key = "window|" + source;
+                if (it.IconSource == key) return;
+                if (Shell.WindowIcon(app.Windows[0]) is { } own)
+                {
+                    it.IconSource = key;
+                    it.Icon = own;
+                    surface.InvalidateVisual();
+                    return;
+                }
+            }
+        }
         if (it.IconSource == source || source.Length == 0) return;
         it.IconSource = source;
         Shell.RequestIcon(source, img =>
