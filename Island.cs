@@ -267,6 +267,21 @@ internal sealed class IslandWindow : Window
     private readonly Grid root = new();
     private readonly TranslateTransform asideShift = new();
 
+    // IslandFitGap: horizontal offset from the centered spot (screen px), sliding toward a gap TitleGap found.
+    private double shift, shiftFrom, shiftTo;
+    private TimeSpan slideStart;
+    private bool sliding;
+    /// <summary>Sitting in a verified gap: nothing under it to click, so it doesn't step aside.</summary>
+    private bool fitted;
+    /// <summary>Stepped aside because a field being typed in is under it (not because of the pointer).</summary>
+    private bool asideForTyping;
+    private int scanGen;
+    private long lastScan;
+    private IntPtr focusHook;
+    private Native.WinEventProc? focusProc;
+    private readonly DispatcherTimer gapDebounce = new() { Interval = TimeSpan.FromMilliseconds(150) },
+        gapPeriodic = new() { Interval = TimeSpan.FromSeconds(5) };
+
     // Standalone: capped so a tall bar setting doesn't make a chunky pill (iPhone's is slim).
     private double Collapsed => standalone ? Math.Round(31 * SizeScale) : Math.Max(16, cfg.MenuBarHeight - 4);
 
@@ -410,10 +425,19 @@ internal sealed class IslandWindow : Window
             clockTimer.Tick += (_, _) => UpdateClock();
             tracker.FullscreenChanged += UpdateVisibility;
             UpdateClock();
-            if (cfg.IslandYield && !cfg.IslandReserveTop)
+            if ((cfg.IslandYield || cfg.IslandFitGap) && !cfg.IslandReserveTop)
             {
                 yieldTimer.Tick += (_, _) => YieldTick();
                 yieldTimer.Start();
+            }
+            if (cfg.IslandFitGap && !cfg.IslandReserveTop)
+            {
+                gapDebounce.Tick += (_, _) => { gapDebounce.Stop(); ScanGap(); };
+                // Pages change under a still pointer (a link opened, a longer URL): looked at again now and then.
+                gapPeriodic.Tick += (_, _) => RequestGapScan();
+                gapPeriodic.Start();
+                tracker.ForegroundChanged += OnForegroundForGap;
+                OnForegroundForGap();
             }
         }
 
@@ -445,6 +469,11 @@ internal sealed class IslandWindow : Window
             clockTimer.Stop();
             followTimer.Stop();
             yieldTimer.Stop();
+            gapDebounce.Stop();
+            gapPeriodic.Stop();
+            if (cfg.IslandFitGap) tracker.ForegroundChanged -= OnForegroundForGap;
+            if (focusHook != IntPtr.Zero) Native.UnhookWinEvent(focusHook);
+            if (sliding) CompositionTarget.Rendering -= OnSlide;
             if (animating) CompositionTarget.Rendering -= OnFrame;
             outsideClicks?.Dispose();
             appBar?.Release();
@@ -457,6 +486,110 @@ internal sealed class IslandWindow : Window
     }
 
     private bool CanExpand => standalone || NowPlaying.HasSession;
+
+    #region Fitting into a gap (IslandFitGap)
+
+    /// <summary>New active window: read it, and follow its focus changes (clicking into the address bar to type).</summary>
+    private void OnForegroundForGap()
+    {
+        if (focusHook != IntPtr.Zero) { Native.UnhookWinEvent(focusHook); focusHook = IntPtr.Zero; }
+        IntPtr fg = Native.GetForegroundWindow();
+        Native.GetWindowThreadProcessId(fg, out uint pid);
+        if (fg != IntPtr.Zero && pid != Environment.ProcessId)
+        {
+            // Out of context, that process only: focus moves inside it (a few per click), each just restarts the debounce.
+            focusProc ??= (_, _, _, _, _, _, _) => RequestGapScan();
+            focusHook = Native.SetWinEventHook(0x8005 /* EVENT_OBJECT_FOCUS */, 0x8005, IntPtr.Zero, focusProc, pid, 0, Native.WINEVENT_OUTOFCONTEXT);
+        }
+        RequestGapScan();
+    }
+
+    private void RequestGapScan()
+    {
+        gapDebounce.Stop();
+        gapDebounce.Start();
+    }
+
+    private void ScanGap()
+    {
+        // Never moves under the pointer while in use.
+        if (hwnd == IntPtr.Zero || !IsVisible || hovering || holds > 0 || menusOpen > 0) return;
+        IntPtr fg = Native.GetForegroundWindow();
+        Native.GetWindowThreadProcessId(fg, out uint pid);
+        if (fg == IntPtr.Zero || pid == Environment.ProcessId) return; // Doca's own windows: keep the spot
+        var m = Native.MonitorInfo(monitor);
+        int center = m.Bounds.Left + m.Bounds.Width / 2;
+        int top = m.Bounds.Top, bottom = top + (int)Math.Ceiling((inset + Collapsed) * scale);
+        lastScan = Environment.TickCount64;
+        int gen = ++scanGen;
+
+        Native.RECT wr = default;
+        bool under = Native.MonitorFromWindow(fg, 2) == monitor && Native.GetWindowRect(fg, out wr) &&
+                     wr.Top <= bottom && wr.Bottom > bottom && wr.Left < center && wr.Right > center;
+        if (!under)
+        {
+            // The desktop or a window lower down: nothing to avoid, back to the middle.
+            ApplyGap(new TitleGap.Result(null, false), center);
+            return;
+        }
+        int need = (int)Math.Ceiling((Math.Max(rest.DesiredWidth + 14, 90) + 12) * scale);
+        double s = scale;
+        var bounds = m.Bounds;
+        Task.Run(() => TitleGap.Scan(fg, wr, bounds.Left, bounds.Right, top, bottom, need, center, s)).ContinueWith(t =>
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (gen != scanGen || t.Result == null) return;
+                if (Native.GetForegroundWindow() != fg) return; // focus moved on while reading; its own scan follows
+                ApplyGap(t.Result, center);
+            }));
+    }
+
+    private void ApplyGap(TitleGap.Result r, int center)
+    {
+        if (hovering) return;
+        fitted = r.CenterX != null;
+        SlideTo(fitted ? r.CenterX!.Value - center : 0);
+        if (r.CoversTyping && !cameByEdge)
+        {
+            asideForTyping = true;
+            SetAside(true);
+        }
+        else if (asideForTyping)
+        {
+            asideForTyping = false;
+            SetAside(false);
+        }
+        if (fitted && yielded && !asideForTyping) SetAside(false); // moved off what the pointer was heading for
+    }
+
+    /// <summary>Slides the island sideways (ease-out, 280 ms) by moving its window.</summary>
+    private void SlideTo(double target)
+    {
+        if (Math.Abs(target - (sliding ? shiftTo : shift)) < 4) return; // a few pixels of difference is jitter
+        shiftFrom = shift;
+        shiftTo = target;
+        slideStart = TimeSpan.Zero;
+        if (sliding) return;
+        sliding = true;
+        CompositionTarget.Rendering += OnSlide;
+    }
+
+    private void OnSlide(object? sender, EventArgs e)
+    {
+        var now = ((RenderingEventArgs)e).RenderingTime;
+        if (slideStart == TimeSpan.Zero) slideStart = now;
+        double t = Math.Clamp((now - slideStart).TotalMilliseconds / 280, 0, 1);
+        double k = 1 - Math.Pow(1 - t, 3);
+        shift = shiftFrom + (shiftTo - shiftFrom) * k;
+        Place();
+        if (t >= 1)
+        {
+            sliding = false;
+            CompositionTarget.Rendering -= OnSlide;
+        }
+    }
+
+    #endregion
 
     /// <summary>
     /// IslandYield, without a mouse hook: the cursor position, 4x a second far from the island and 25x near
@@ -491,11 +624,21 @@ internal sealed class IslandWindow : Window
         if (!near) cameByEdge = false;
         if (atEdge) cameByEdge = true;
 
+        // Near the top: what is under the island may have changed (a tab opened); look again, at most once a second.
+        if (cfg.IslandFitGap && Math.Abs(pt.Y - top) < 150 * scale && Environment.TickCount64 - lastScan > 1000) RequestGapScan();
+
+        if (asideForTyping)
+        {
+            // Out of the way of a field being typed in; touching the top edge still brings it back.
+            if (atEdge) { asideForTyping = false; SetAside(false); }
+            return;
+        }
         if (yielded)
         {
             if (atEdge || !near) SetAside(false);
             return;
         }
+        if (!cfg.IslandYield || fitted) return;
         // Left button held: a drag aimed at the island (files to the shelf).
         if (near && !cameByEdge && (GetAsyncKeyState(0x01) & 0x8000) == 0 && AppUnderneath(cx, top + (int)(zh * scale)))
         {
@@ -553,6 +696,8 @@ internal sealed class IslandWindow : Window
             var m = Native.MonitorFromPoint(pt, 2 /* MONITOR_DEFAULTTONEAREST */);
             if (m == monitor || m == IntPtr.Zero || hovering || holds > 0 || menusOpen > 0 || Flyout.IsOpen) return;
             monitor = m;
+            shift = shiftTo = 0;
+            fitted = false;
             // Gone from the old screen at once, then drops in on the new one.
             hud = null;
             trackHud = false;
@@ -591,6 +736,11 @@ internal sealed class IslandWindow : Window
         {
             x = r.Left + (r.Right - r.Left - width) / 2;
             y = r.Top;
+        }
+        if (standalone && shift != 0)
+        {
+            // Kept whole on its monitor, so the panel opens fully on screen from wherever the island sits.
+            x = Math.Clamp(x + (int)Math.Round(shift), m.Bounds.Left, m.Bounds.Right - width);
         }
         Glass.Place(this, x, y, width, height);
         appBar?.Reserve(m.Bounds, (int)Math.Round(Strip * scale));

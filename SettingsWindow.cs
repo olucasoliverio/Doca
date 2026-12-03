@@ -294,6 +294,8 @@ internal sealed class SettingsWindow : Window
                 () => cfg.IslandReserveTop, v => { cfg.IslandReserveTop = v; Changed(Apply.Screens); }),
             Toggle("Sair do caminho", "Quando o mouse chega perto vindo de baixo (abas e links do navegador), a ilha vira um fio fino e os cliques passam para o que está embaixo. Para usar a ilha, encoste o mouse na borda de cima da tela.",
                 () => cfg.IslandYield, v => { cfg.IslandYield = v; Changed(Apply.Screens); }),
+            Toggle("Encaixar no vão", "A ilha desliza para um espaço vazio no topo da janela em uso (a sobra da barra de endereço depois da URL, o vão depois das abas) e sai da frente enquanto você digita embaixo dela.",
+                () => cfg.IslandFitGap, v => { cfg.IslandFitGap = v; Changed(Apply.Screens); }),
             Row("Telas", "Uma ilha em cada monitor, só na principal, ou uma só que vai para a tela onde está o mouse.",
                 Choice(new[] { "Todas", "Só a principal", "Seguir o mouse" },
                     () => cfg.IslandFollowCursor ? "Seguir o mouse" : cfg.MenuBarAllScreens ? "Todas" : "Só a principal",

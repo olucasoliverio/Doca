@@ -72,6 +72,8 @@ internal sealed class DocaConfig
     public bool IslandReserveTop { get; set; } = false;
     /// <summary>Standalone island: shrinks into a thin line, letting clicks through, when the pointer comes near from below; the top edge brings it back.</summary>
     public bool IslandYield { get; set; } = true;
+    /// <summary>Standalone island: slides to an empty stretch of the active window's top (TitleGap), e.g. past the URL in the address bar.</summary>
+    public bool IslandFitGap { get; set; } = true;
     /// <summary>Island tab "Copiados": keeps what is copied (memory only; pinned texts in ClipboardPinned).</summary>
     public bool IslandClipboard { get; set; } = true;
     /// <summary>Island notices: camera/microphone in use, browser downloads.</summary>
