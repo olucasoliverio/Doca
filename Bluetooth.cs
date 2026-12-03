@@ -153,8 +153,6 @@ internal static class Bluetooth
 
     #region Connect / disconnect audio devices (KSPROPERTY_ONESHOT_RECONNECT / DISCONNECT)
 
-    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] private class MMDeviceEnumerator { }
-
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDeviceEnumerator
     {
@@ -212,7 +210,10 @@ internal static class Bluetooth
         bool sent = false;
         try
         {
-            var en = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            // Not `new` of a [ComImport] class: the enumerator is a process-wide singleton and Audio.cs
+            // keeps one alive, so the runtime hands back its cached wrapper typed as Audio's own
+            // MMDeviceEnumerator class and the cast throws InvalidCastException ("X to X").
+            var en = (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"))!)!;
             if (en.EnumAudioEndpoints(2 /* eAll */, 0xF /* all states: disconnected ones are "unplugged" */, out var col) != 0) return false;
             col.GetCount(out uint n);
             var topoIid = typeof(IDeviceTopology).GUID;
