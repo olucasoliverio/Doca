@@ -202,7 +202,10 @@ internal sealed class MenuBarWindow : Window
         right.Children.Add(wifiItem);
         right.Children.Add(volumeItem);
         right.Children.Add(Item(Glyph(""), b => Flyout.Toggle("control", b, () => new ControlCenterFlyout(cfg)), "Central de Controle", pad: 7));
-        right.Children.Add(Item(clock, b => Flyout.Toggle("calendar", b, () => new CalendarFlyout(cfg)), null, pad: 10));
+        var clockItem = Item(clock, b => Flyout.Toggle("calendar", b, () => new CalendarFlyout(cfg)), null, pad: 10);
+        // The island in the middle shows the time (and opens the calendar): one clock is enough.
+        if (cfg.DynamicIsland) clockItem.Visibility = Visibility.Collapsed;
+        right.Children.Add(clockItem);
         right.Children.Add(Item(Glyph(""), b => Open(b, PowerMenu(cfg)), "Desligar, reiniciar, suspender", pad: 7));
 
         // Transparente has no background at all, like the iPhone's status bar around the island: no strip,

@@ -300,7 +300,8 @@ internal sealed class IslandWindow : Window
         // Notch: glued to the top edge. Floating island: a gap below it, rounded all around.
         floating = standalone && cfg.IslandShape == "Ilha";
         inset = floating ? Math.Clamp(cfg.IslandGap, 2, 40) : 0;
-        rest = new RestView(standalone, 14 * SizeScale);
+        // The island keeps its clock in the bar too: the bar drops its own (MenuBarWindow) so there is one, in the middle.
+        rest = new RestView(true, 14 * SizeScale);
         // Island color on top, fading into the playing album's color at the bottom (see UpdateTint).
         var theme = IslandTheme.Current;
         baseColor = theme.Bottom;
@@ -386,7 +387,6 @@ internal sealed class IslandWindow : Window
             if (hud is NoticeActivity notice) { hudTimer.Stop(); hud = null; Refresh(); WinNotifications.Open(notice.N); return; }
             if (CanExpand) { hoverTimer.Stop(); Expand(); }
         };
-        if (standalone)
         {
             // Files dragged onto the island: the panel opens on the shelf and keeps them.
             AllowDrop = true;
@@ -418,13 +418,13 @@ internal sealed class IslandWindow : Window
             Audio.Nudge(e.Delta > 0 ? 0.02f : -0.02f);
         };
         MouseUp += (_, e) => { if (e.ChangedButton == MouseButton.Middle && !hovering && NowPlaying.HasSession) NowPlaying.PlayPause(); };
+        // Right-click: the ⊞ menu (the only way to it without a bar; a shortcut with one).
+        MouseRightButtonUp += (_, e) => { e.Handled = true; ShowSystemMenu(null); };
+        clockTimer.Tick += (_, _) => UpdateClock();
+        UpdateClock();
         if (standalone)
         {
-            // No bar, so no ⊞ menu: right-click the island for it.
-            MouseRightButtonUp += (_, e) => { e.Handled = true; ShowSystemMenu(null); };
-            clockTimer.Tick += (_, _) => UpdateClock();
             tracker.FullscreenChanged += UpdateVisibility;
-            UpdateClock();
             if ((cfg.IslandYield || cfg.IslandFitGap) && !cfg.IslandReserveTop)
             {
                 yieldTimer.Tick += (_, _) => YieldTick();
@@ -485,7 +485,8 @@ internal sealed class IslandWindow : Window
         Refresh();
     }
 
-    private bool CanExpand => standalone || NowPlaying.HasSession;
+    // The full panel in both modes: on the bar it used to be only the music player.
+    private bool CanExpand => true;
 
     #region Fitting into a gap (IslandFitGap)
 
@@ -847,7 +848,6 @@ internal sealed class IslandWindow : Window
             hudTimer.Stop();
             hudTimer.Start();
         }
-        if (!standalone && !NowPlaying.HasSession && hovering) hovering = false;
         rest.Update(cfg.ShowNowPlaying);
         track?.Update();
         UpdateTint();
@@ -882,7 +882,7 @@ internal sealed class IslandWindow : Window
         // Hand cursor on the closed pill: it opens on click.
         Cursor = !hovering && (CanExpand || hud is StatusActivity { Click: not null } || hud is NoticeActivity) ? Cursors.Hand : null;
 
-        if (hovering && standalone)
+        if (hovering)
         {
             dashboard ??= new Dashboard(cfg, host, () => { leaveTimer.Stop(); Collapse(); }, ShowSystemMenu, ShowPowerMenu,
                 hold: () => holds++,
@@ -907,7 +907,7 @@ internal sealed class IslandWindow : Window
             track.Update();
             Show(track, 310, 52);
         }
-        else if (standalone || hasMusic)
+        else
         {
             rest.Update(cfg.ShowNowPlaying);
             // As wide as what it shows (see RestView), never narrower than clearly wider-than-tall.
@@ -916,7 +916,6 @@ internal sealed class IslandWindow : Window
             if (pointerIn && CanExpand) width += 14;
             Show(rest, width, Collapsed);
         }
-        else Show(null, 0, 0);
     }
 
     /// <param name="height">Fixed height, or null to follow the content.</param>
