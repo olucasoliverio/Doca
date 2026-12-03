@@ -263,9 +263,9 @@ internal sealed class IslandWindow : Window
     private bool yielded;
     /// <summary>The pointer reached the island along the top edge: it wants the island, so it doesn't step aside.</summary>
     private bool cameByEdge;
-    private long edgeSince;
     private double yieldW, yieldH;
-    private readonly Border slim = new();
+    private readonly Grid root = new();
+    private readonly TranslateTransform asideShift = new();
 
     // Standalone: capped so a tall bar setting doesn't make a chunky pill (iPhone's is slim).
     private double Collapsed => standalone ? Math.Round(31 * SizeScale) : Math.Max(16, cfg.MenuBarHeight - 4);
@@ -316,7 +316,7 @@ internal sealed class IslandWindow : Window
         {
             if (current != null && !hideAtEnd && Math.Abs(host.ActualHeight - th) > 0.5) AnimateTo(tw, host.ActualHeight);
         };
-        var root = new Grid();
+        root.RenderTransform = asideShift;
         root.Children.Add(pill);
         root.Children.Add(host);
         Content = root;
@@ -460,64 +460,74 @@ internal sealed class IslandWindow : Window
 
     /// <summary>
     /// IslandYield, without a mouse hook: the cursor position, 4x a second far from the island and 25x near
-    /// the top. Coming near from below (on the way to a browser tab or link under the island) makes it step
-    /// aside: a thin line and no window region, so the click lands on the app. Resting on the top edge over it
-    /// (~0.3 s, a pointer still there rather than a click on a tab's top pixel) brings it back, opened.
+    /// the top. The pointer coming onto the island from below, with an app window under it (a browser's tabs),
+    /// makes it step aside: a quick fade up and out, and no window region, so the click lands on the app.
+    /// It comes back as soon as the pointer leaves, or at once when the pointer touches the top edge over it
+    /// (then a click opens it as usual). Arriving along the top edge never makes it step aside.
     /// </summary>
     private void YieldTick()
     {
         if (hwnd == IntPtr.Zero || !IsVisible || !Native.GetCursorPos(out var pt) || !Native.GetWindowRect(hwnd, out var r)) return;
         int cx = (r.Left + r.Right) / 2, top = r.Top;
 
-        var interval = TimeSpan.FromMilliseconds(Math.Abs(pt.Y - top) < 250 * scale && Math.Abs(pt.X - cx) < 400 * scale ? 40 : 250);
+        var interval = TimeSpan.FromMilliseconds(Math.Abs(pt.Y - top) < 200 * scale && Math.Abs(pt.X - cx) < 350 * scale ? 40 : 250);
         if (yieldTimer.Interval != interval) yieldTimer.Interval = interval;
 
         // In use: the panel, a menu from it, a drag out of the shelf.
         if (hovering || holds > 0 || menusOpen > 0 || Flyout.IsOpen)
         {
-            if (yielded) { yielded = false; Refresh(); }
+            if (yielded) SetAside(false);
             cameByEdge = false;
             return;
         }
 
-        // The zone: what the island covers now (a notice is bigger than the clock), plus a margin around it;
-        // a little more to leave it than to enter it, so it doesn't flicker on the border.
-        double zw = yielded ? yieldW : Math.Max(w, rest.DesiredWidth + 14), zh = yielded ? yieldH : inset + Math.Max(h, Collapsed);
-        double margin = yielded ? 40 : 24;
-        bool near = Math.Abs(pt.X - cx) <= (zw / 2 + margin) * scale && pt.Y >= top && pt.Y <= top + (zh + margin) * scale;
-        bool atEdge = pt.Y <= top + 1 && Math.Abs(pt.X - cx) <= (zw / 2 + margin) * scale;
+        // The island itself (a notice is bigger than the clock) plus a few pixels to step aside; a wider
+        // margin to come back, so it doesn't flicker while the pointer moves along the tabs.
+        double zw = yielded ? yieldW : Math.Max(w, 40), zh = yielded ? yieldH : inset + Math.Max(h, 10);
+        double side = yielded ? 36 : 4, below = yielded ? 36 : 6;
+        bool inX = Math.Abs(pt.X - cx) <= (zw / 2 + side) * scale;
+        bool near = inX && pt.Y >= top && pt.Y <= top + (zh + below) * scale;
+        bool atEdge = inX && pt.Y <= top + 1;
         if (!near) cameByEdge = false;
+        if (atEdge) cameByEdge = true;
 
-        if (!yielded)
+        if (yielded)
         {
-            if (atEdge) cameByEdge = true;
-            // Left button held: dragging (files to the shelf) is aimed at the island.
-            if (near && !atEdge && !cameByEdge && (GetAsyncKeyState(0x01) & 0x8000) == 0)
-            {
-                yielded = true;
-                yieldW = zw;
-                yieldH = zh;
-                edgeSince = 0;
-                Refresh();
-            }
+            if (atEdge || !near) SetAside(false);
             return;
         }
-
-        if (atEdge)
+        // Left button held: a drag aimed at the island (files to the shelf).
+        if (near && !cameByEdge && (GetAsyncKeyState(0x01) & 0x8000) == 0 && AppUnderneath(cx, top + (int)(zh * scale)))
         {
-            long now = Environment.TickCount64;
-            if (edgeSince == 0) edgeSince = now;
-            else if (now - edgeSince >= 300)
-            {
-                yielded = false;
-                cameByEdge = true;
-                edgeSince = 0;
-                Expand();
-            }
-            return;
+            yieldW = zw;
+            yieldH = zh;
+            SetAside(true);
         }
-        edgeSince = 0;
-        if (!near) { yielded = false; Refresh(); }
+    }
+
+    /// <summary>The active window reaches up under the island (maximized browser…): something there to click. Not the desktop.</summary>
+    private bool AppUnderneath(int x, int islandBottom)
+    {
+        IntPtr fg = Native.GetForegroundWindow();
+        if (fg == IntPtr.Zero || fg == hwnd || !Native.GetWindowRect(fg, out var fr)) return false;
+        if (fr.Top > islandBottom || fr.Bottom <= islandBottom || fr.Left > x || fr.Right < x) return false;
+        var sb = new System.Text.StringBuilder(64);
+        Native.GetClassName(fg, sb, sb.Capacity);
+        return sb.ToString() is not ("Progman" or "WorkerW" or "Shell_TrayWnd");
+    }
+
+    /// <summary>Fades the island up and out (clicks go through at once) or brings it back.</summary>
+    private void SetAside(bool aside)
+    {
+        if (yielded == aside) return;
+        yielded = aside;
+        var ease = new CubicEase { EasingMode = aside ? EasingMode.EaseIn : EasingMode.EaseOut };
+        var span = TimeSpan.FromMilliseconds(aside ? 120 : 170);
+        root.BeginAnimation(OpacityProperty, new DoubleAnimation(aside ? 0 : 1, span) { EasingFunction = ease });
+        asideShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(aside ? -8 : 0, span) { EasingFunction = ease });
+        if (aside) SetRegion(0, 0);
+        else if (animating) SetRegion(Math.Max(w, tw), Math.Max(h, th));
+        else if (pill.Visibility == Visibility.Visible) SetRegion(w, h);
     }
 
     /// <summary>Something inside the panel needs it open (a file being dragged out of the shelf).</summary>
@@ -646,6 +656,7 @@ internal sealed class IslandWindow : Window
         // Open until the pointer leaves or a click lands outside Doca (also when opened by a click or --island,
         // where the pointer may never come in).
         outsideClicks ??= Ui.OnOutsideClick(() => { leaveTimer.Stop(); Collapse(); });
+        SetAside(false); // opened by a hotkey or --island while stepped aside
         hovering = true;
         hud = null;
         trackHud = false;
@@ -720,15 +731,6 @@ internal sealed class IslandWindow : Window
         if (!hovering && dashboard != null) dashboard = null; // dropped from the tree below → borrowed content released
         // Hand cursor on the closed pill: it opens on click.
         Cursor = !hovering && (CanExpand || hud is StatusActivity { Click: not null } || hud is NoticeActivity) ? Cursors.Hand : null;
-
-        // Stepped aside: a faint line where the island was, whatever it would show (notices wait for the pointer to leave).
-        bool aside = yielded && !hovering;
-        pill.Opacity = aside ? 0.45 : 1;
-        if (aside)
-        {
-            Show(slim, Math.Clamp(yieldW * 0.5, 36, 160), 4);
-            return;
-        }
 
         if (hovering && standalone)
         {
