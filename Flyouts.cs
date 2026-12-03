@@ -365,53 +365,85 @@ internal sealed class SoundFlyout : Flyout
     }
 }
 
-/// <summary>Bluetooth on/off and paired devices; click connects/disconnects audio devices.</summary>
+/// <summary>
+/// Bluetooth on/off, paired devices (connect, disconnect, forget) and pairing new ones, all inside Doca:
+/// no step needs Windows' Settings.
+/// </summary>
 internal sealed class BluetoothFlyout : Flyout
 {
     private readonly StackPanel list = new();
+    private readonly StackPanel scanPanel = new() { Visibility = Visibility.Collapsed };
+    private readonly StackPanel found = new();
+    private readonly ContentControl prompt = new();
     private readonly CheckBox power = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, MinWidth = 0, ToolTip = "Ligar/desligar o Bluetooth" };
     private readonly TextBlock status = new() { FontSize = 12, Opacity = 0.7, Margin = new Thickness(2, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly Button add;
+    private static readonly Brush danger = new SolidColorBrush(Color.FromRgb(0xE8, 0x4A, 0x4A));
 
-    public BluetoothFlyout(DocaConfig cfg) : base(cfg, 330)
+    /// <summary>Connect/disconnect requests in flight: device key → (wanted state, when). Cleared when the state flips or after 20 s.</summary>
+    private readonly Dictionary<string, (bool connect, DateTime at)> busy = new();
+    private string? armedForget;
+    private DateTime armedAt;
+    private BtScanner? scanner;
+    private List<BtFound> nearby = new();
+    private string? pairing;
+    private TaskCompletionSource<(bool, string?)>? pendingAsk;
+
+    public BluetoothFlyout(DocaConfig cfg) : base(cfg, 340)
     {
         var header = new Grid();
         header.Children.Add(Heading("Bluetooth"));
         header.Children.Add(power);
         Body.Children.Add(header);
         Body.Children.Add(list);
+
+        scanPanel.Children.Add(Caption("Novos dispositivos"));
+        scanPanel.Children.Add(new ScrollViewer { Content = found, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        scanPanel.Children.Add(prompt);
+        Body.Children.Add(scanPanel);
         Body.Children.Add(status);
         Body.Children.Add(Divider());
-        Body.Children.Add(Footer(
-            Link("Adicionar dispositivo…", () => Shell.Open("ms-settings:bluetooth")),
-            Link("Configurações…", () => Shell.Open("ms-settings:bluetooth"))));
+        add = Link("Adicionar dispositivo", ToggleScan, close: false);
+        Body.Children.Add(Footer(add));
 
         power.Click += async (_, _) =>
         {
             bool on = power.IsChecked == true;
             status.Text = on ? "Ligando…" : "Desligando…";
+            if (!on) StopScan();
             if (!await Bluetooth.SetOnAsync(on)) status.Text = "O Windows não permitiu mudar o Bluetooth.";
             else status.Text = "";
             Fill();
         };
         // Connection changes and battery reports arrive over a few seconds; keep the list current while open.
-        refresh.Tick += (_, _) => Fill();
-        Closed += (_, _) => refresh.Stop();
+        refresh.Tick += async (_, _) => { await Bluetooth.RefreshLowEnergyAsync(); Fill(); };
+        Closed += (_, _) =>
+        {
+            refresh.Stop();
+            pendingAsk?.TrySetResult((false, null));
+            StopScan();
+        };
         Loaded += async (_, _) =>
         {
             await Bluetooth.LoadRadiosAsync();
             Fill();
             refresh.Start();
+            await Bluetooth.RefreshLowEnergyAsync();
+            Fill();
             await Bluetooth.RefreshBatteryAsync();
             Fill();
         };
     }
+
+    private static string DeviceKey(BtDevice d) => d.LeId ?? d.AddressHex;
 
     private void Fill()
     {
         list.Children.Clear();
         power.Visibility = Bluetooth.HasAdapter ? Visibility.Visible : Visibility.Collapsed;
         power.IsChecked = Bluetooth.IsOn;
+        add.Visibility = Bluetooth.HasAdapter && Bluetooth.IsOn ? Visibility.Visible : Visibility.Collapsed;
         if (!Bluetooth.HasAdapter) { list.Children.Add(Caption("Nenhum adaptador Bluetooth encontrado.")); return; }
         if (!Bluetooth.IsOn) { list.Children.Add(Caption("O Bluetooth está desligado.")); return; }
 
@@ -419,30 +451,202 @@ internal sealed class BluetoothFlyout : Flyout
         list.Children.Add(Caption(devices.Count == 0 ? "Nenhum dispositivo pareado." : "Dispositivos"));
         foreach (var d in devices)
         {
-            string detail = d.Connected ? "Conectado" : "Não conectado";
-            if (d.Battery is int b) detail += $" · bateria {b}%";
-            UIElement? action = d.IsAudio ? new TextBlock { Text = d.Connected ? "Desconectar" : "Conectar", FontSize = 12, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center } : null;
+            string key = DeviceKey(d);
+            string? waiting = null;
+            if (busy.TryGetValue(key, out var b))
+            {
+                if (d.Connected == b.connect) busy.Remove(key);
+                else if ((DateTime.Now - b.at).TotalSeconds > 20)
+                {
+                    busy.Remove(key);
+                    status.Text = b.connect ? $"{d.Name} não conectou. Veja se está ligado, por perto e fora do estojo." : $"{d.Name} continua conectado.";
+                }
+                else waiting = b.connect ? "Conectando…" : "Desconectando…";
+            }
+            string detail = waiting ?? (d.Connected ? "Conectado" : "Não conectado");
+            if (waiting == null && d.Battery is int pct) detail += $" · bateria {pct}%";
+
+            var trailing = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (!d.IsLowEnergy && waiting == null)
+                trailing.Children.Add(new TextBlock { Text = d.Connected ? "Desconectar" : "Conectar", FontSize = 12, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
+            trailing.Children.Add(ForgetButton(d));
+
             var icon = Glyph(d.Glyph, 18);
             if (!d.Connected) icon.Opacity = 0.55;
             var dev = d;
-            list.Children.Add(Row(icon, d.Name, detail, action, () => Toggle(dev)));
+            list.Children.Add(Row(icon, d.Name, detail, trailing, () => Toggle(dev)));
         }
     }
 
-    private void Toggle(BtDevice d)
+    /// <summary>Trash button; the first click arms it ("Esquecer?"), a second one within 5 s removes the pairing.</summary>
+    private Button ForgetButton(BtDevice d)
     {
-        if (!d.IsAudio)
+        string key = DeviceKey(d);
+        bool armed = armedForget == key && (DateTime.Now - armedAt).TotalSeconds < 5;
+        var b = new Button
         {
-            // Only audio devices have a public "connect" request; others are managed in Settings.
-            Shell.Open("ms-settings:bluetooth");
-            CloseFlyout();
+            Content = armed ? new TextBlock { Text = "Esquecer?", FontSize = 12, Foreground = danger } : Glyph("", 12),
+            Padding = new Thickness(6, 3, 6, 3), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            ToolTip = armed ? "Clique de novo para esquecer" : "Esquecer dispositivo",
+        };
+        if (!armed) ((TextBlock)b.Content).Opacity = 0.6;
+        b.Click += async (_, _) =>
+        {
+            if (!armed)
+            {
+                armedForget = key;
+                armedAt = DateTime.Now;
+                Fill();
+                return;
+            }
+            armedForget = null;
+            status.Text = $"Esquecendo {d.Name}…";
+            bool ok = await Bluetooth.ForgetAsync(d);
+            status.Text = ok ? $"{d.Name} foi esquecido. Para usar de novo, pareie em “Adicionar dispositivo”." : $"Não foi possível esquecer {d.Name}.";
+            await Bluetooth.RefreshLowEnergyAsync();
+            Fill();
+        };
+        return b;
+    }
+
+    private async void Toggle(BtDevice d)
+    {
+        if (d.IsLowEnergy)
+        {
+            // LE devices hold no connection Windows can request: they link up by themselves when on and nearby.
+            status.Text = d.Connected ? $"{d.Name} se desconecta quando é desligado." : $"Ligue {d.Name} ou mexa nele: dispositivos Bluetooth LE se conectam sozinhos.";
             return;
         }
+        string key = DeviceKey(d);
+        if (busy.ContainsKey(key)) return;
         bool connect = !d.Connected;
-        status.Text = Bluetooth.SetAudioConnected(d, connect)
-            ? (connect ? $"Conectando a {d.Name}…" : $"Desconectando {d.Name}…")
-            : "Não foi possível falar com o dispositivo. Abra as Configurações de Bluetooth.";
+        busy[key] = (connect, DateTime.Now);
+        status.Text = "";
+        Fill();
+        if (!await Bluetooth.ConnectAsync(d, connect))
+        {
+            busy.Remove(key);
+            status.Text = connect ? $"{d.Name} não respondeu. Veja se está ligado e por perto." : $"Não foi possível desconectar {d.Name}.";
+            Fill();
+        }
     }
+
+    #region Adding devices
+
+    private void ToggleScan()
+    {
+        if (scanner != null) { StopScan(); return; }
+        try { scanner = new BtScanner(); }
+        catch (Exception ex) { App.Log(ex); status.Text = "Não foi possível procurar dispositivos."; return; }
+        nearby = new();
+        scanner.Changed += l => Dispatcher.BeginInvoke(() => { nearby = l; FillFound(); });
+        scanPanel.Visibility = Visibility.Visible;
+        add.Content = "Parar de procurar";
+        status.Text = "";
+        FillFound();
+    }
+
+    private void StopScan()
+    {
+        scanner?.Dispose();
+        scanner = null;
+        if (pairing == null) prompt.Content = null;
+        scanPanel.Visibility = Visibility.Collapsed;
+        add.Content = "Adicionar dispositivo";
+    }
+
+    private void FillFound()
+    {
+        found.Children.Clear();
+        if (nearby.Count == 0)
+            found.Children.Add(new TextBlock { Text = "Procurando… Coloque o dispositivo em modo de pareamento (fones: segure o botão ou abra o estojo).", FontSize = 12, Opacity = 0.6, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 2, 4) });
+        foreach (var f in nearby)
+        {
+            var dev = f;
+            string? detail = pairing == f.Id ? "Pareando…" : f.LowEnergy ? "Bluetooth LE" : null;
+            found.Children.Add(Row(Glyph("", 18), f.Name, detail, null, () => Pair(dev)));
+        }
+    }
+
+    private async void Pair(BtFound f)
+    {
+        if (pairing != null) return;
+        pairing = f.Id;
+        status.Text = $"Pareando com {f.Name}…";
+        FillFound();
+        string? error = await Bluetooth.PairAsync(f.Id, (kind, pin) => Dispatcher.InvokeAsync(() => Ask(f.Name, kind, pin)).Task.Unwrap());
+        pairing = null;
+        pendingAsk?.TrySetResult((false, null));
+        prompt.Content = null;
+        if (error == null)
+        {
+            status.Text = $"{f.Name} pareado.";
+            StopScan();
+            await Bluetooth.RefreshLowEnergyAsync();
+        }
+        else
+        {
+            status.Text = error;
+            FillFound();
+        }
+        Fill();
+    }
+
+    /// <summary>Answers the device's pairing request in the panel itself (no Windows dialog).</summary>
+    private Task<(bool, string?)> Ask(string name, Bluetooth.PairPrompt kind, string pin)
+    {
+        if (kind == Bluetooth.PairPrompt.Confirm) return Task.FromResult<(bool, string?)>((true, null));
+
+        var panel = new StackPanel { Margin = new Thickness(2, 8, 2, 4) };
+        TextBlock Line(string t) => new() { Text = t, TextWrapping = TextWrapping.Wrap, FontSize = 12.5 };
+        TextBlock Code(string t) => new() { Text = t, FontSize = 26, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 6), FontFamily = new FontFamily("Cascadia Mono, Consolas") };
+
+        if (kind == Bluetooth.PairPrompt.ShowPin)
+        {
+            // The device checks this one itself (a keyboard types it): accept now and keep the code on screen until pairing ends.
+            panel.Children.Add(Line($"Digite este código em {name} e aperte Enter:"));
+            panel.Children.Add(Code(pin));
+            prompt.Content = panel;
+            return Task.FromResult<(bool, string?)>((true, null));
+        }
+
+        var tcs = new TaskCompletionSource<(bool, string?)>();
+        pendingAsk = tcs;
+        void Done(bool ok, string? value)
+        {
+            if (pendingAsk == tcs) pendingAsk = null;
+            prompt.Content = null;
+            tcs.TrySetResult((ok, value));
+        }
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        TextBox? box = null;
+        if (kind == Bluetooth.PairPrompt.ComparePin)
+        {
+            panel.Children.Add(Line($"O mesmo código aparece em {name}?"));
+            panel.Children.Add(Code(pin));
+        }
+        else
+        {
+            panel.Children.Add(Line($"Digite o PIN de {name} (quase sempre 0000 ou 1234):"));
+            box = new TextBox { Text = "0000", Margin = new Thickness(0, 6, 0, 8) };
+            box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Done(true, box.Text); };
+            panel.Children.Add(box);
+            Dispatcher.BeginInvoke(() => { box.Focus(); box.SelectAll(); }, DispatcherPriority.Input);
+        }
+        var ok = new Button { Content = "Parear", Padding = new Thickness(12, 4, 12, 5), Margin = new Thickness(0, 0, 6, 0) };
+        ok.Click += (_, _) => Done(true, box?.Text);
+        var cancel = new Button { Content = "Cancelar", Padding = new Thickness(12, 4, 12, 5) };
+        cancel.Click += (_, _) => Done(false, null);
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        prompt.Content = panel;
+        return tcs.Task;
+    }
+
+    #endregion
 }
 
 /// <summary>Wi-Fi networks: current connection, nearby networks, join with password, disconnect.</summary>
@@ -452,6 +656,10 @@ internal sealed class WifiFlyout : Flyout
     private readonly TextBlock status = new() { FontSize = 12, Opacity = 0.7, Margin = new Thickness(2, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(3) };
     private string? expanded;
+    private string? armedForget;
+    private DateTime armedAt;
+    private static readonly Brush danger = new SolidColorBrush(Color.FromRgb(0xE8, 0x4A, 0x4A));
+    private const string HiddenKey = " hidden";
 
     public WifiFlyout(DocaConfig cfg) : base(cfg, 340)
     {
@@ -480,8 +688,6 @@ internal sealed class WifiFlyout : Flyout
         Body.Children.Add(header);
         Body.Children.Add(new ScrollViewer { Content = list, MaxHeight = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Body.Children.Add(status);
-        Body.Children.Add(Divider());
-        Body.Children.Add(Footer(Link("Configurações de rede…", () => Shell.Open("ms-settings:network-wifi"))));
 
         refresh.Tick += (_, _) => { refresh.Stop(); Fill(); };
         Closed += (_, _) => refresh.Stop();
@@ -508,20 +714,79 @@ internal sealed class WifiFlyout : Flyout
         if (current != null)
         {
             var off = Link("Desconectar", () => { Wlan.Disconnect(); status.Text = "Desconectado."; Later(1.5); }, close: false);
-            list.Children.Add(Row(Glyph(Wlan.SignalGlyph(current.Signal), 18), current.Ssid, $"Conectado · sinal {current.Signal}%", off, null));
+            var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            tools.Children.Add(off);
+            if (current.ProfileName != null) tools.Children.Add(ForgetButton(current));
+            list.Children.Add(Row(Glyph(Wlan.SignalGlyph(current.Signal), 18), current.Ssid, $"Conectado · sinal {current.Signal}%", tools, null));
             list.Children.Add(Caption("Outras redes"));
         }
         else list.Children.Add(Caption("Redes disponíveis"));
 
         foreach (var n in nets.Where(n => !n.Connected))
         {
-            var lockIcon = n.Secured ? Glyph("", 12) : null;
-            if (lockIcon != null) lockIcon.Opacity = 0.6;
+            var trailing = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (n.Secured) { var lockIcon = Glyph("", 12); lockIcon.Opacity = 0.6; trailing.Children.Add(lockIcon); }
+            if (n.HasProfile && n.ProfileName != null) trailing.Children.Add(ForgetButton(n));
             var net = n;
-            list.Children.Add(Row(Glyph(Wlan.SignalGlyph(n.Signal), 18), n.Ssid, n.HasProfile ? "Salva" : null, lockIcon, () => Choose(net)));
+            list.Children.Add(Row(Glyph(Wlan.SignalGlyph(n.Signal), 18), n.Ssid, n.HasProfile ? "Salva" : null, trailing, () => Choose(net)));
             if (expanded == n.Ssid) list.Children.Add(PasswordRow(n));
         }
         if (nets.Count == 0) list.Children.Add(new TextBlock { Text = "Nenhuma rede encontrada.", Opacity = 0.6, Margin = new Thickness(2) });
+        list.Children.Add(Row(Glyph("", 14), "Rede oculta…", null, null, () => { expanded = expanded == HiddenKey ? null : HiddenKey; Fill(); }));
+        if (expanded == HiddenKey) list.Children.Add(HiddenRow());
+    }
+
+    /// <summary>Trash button for a saved network; first click arms it, a second within 5 s deletes the profile.</summary>
+    private Button ForgetButton(WifiNetwork n)
+    {
+        bool armed = armedForget == n.Ssid && (DateTime.Now - armedAt).TotalSeconds < 5;
+        var b = new Button
+        {
+            Content = armed ? new TextBlock { Text = "Esquecer?", FontSize = 12, Foreground = danger } : Glyph("", 12),
+            Padding = new Thickness(6, 3, 6, 3), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            ToolTip = armed ? "Clique de novo para esquecer a rede e a senha" : "Esquecer rede",
+        };
+        if (!armed) ((TextBlock)b.Content).Opacity = 0.6;
+        b.Click += (_, _) =>
+        {
+            if (!armed) { armedForget = n.Ssid; armedAt = DateTime.Now; Fill(); return; }
+            armedForget = null;
+            status.Text = Wlan.Forget(n.ProfileName!) ? $"{n.Ssid} foi esquecida." : $"Não foi possível esquecer {n.Ssid}.";
+            Later(1);
+        };
+        return b;
+    }
+
+    private UIElement HiddenRow()
+    {
+        var name = new TextBox { Margin = new Thickness(0, 0, 0, 6) };
+        var pass = new PasswordBox { Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+        var go = new Button { Content = "Conectar", Padding = new Thickness(12, 4, 12, 5) };
+        void Join()
+        {
+            string ssid = name.Text.Trim();
+            if (ssid.Length == 0) { name.Focus(); return; }
+            status.Text = Wlan.JoinHidden(ssid, pass.Password) ? $"Conectando a {ssid}…" : "Não foi possível criar o perfil da rede.";
+            expanded = null;
+            Later(5);
+        }
+        go.Click += (_, _) => Join();
+        name.KeyDown += (_, e) => { if (e.Key == Key.Enter) pass.Focus(); };
+        pass.KeyDown += (_, e) => { if (e.Key == Key.Enter) Join(); };
+        var panel = new StackPanel { Margin = new Thickness(36, 2, 6, 8) };
+        panel.Children.Add(new TextBlock { Text = "Nome da rede", FontSize = 11, Opacity = 0.6, Margin = new Thickness(0, 0, 0, 2) });
+        panel.Children.Add(name);
+        panel.Children.Add(new TextBlock { Text = "Senha (vazia se a rede for aberta)", FontSize = 11, Opacity = 0.6, Margin = new Thickness(0, 0, 0, 2) });
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition());
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.Children.Add(pass);
+        Grid.SetColumn(go, 1);
+        g.Children.Add(go);
+        panel.Children.Add(g);
+        Dispatcher.BeginInvoke(() => name.Focus(), DispatcherPriority.Input);
+        return panel;
     }
 
     private void Choose(WifiNetwork n)

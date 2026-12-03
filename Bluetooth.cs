@@ -1,12 +1,15 @@
 using System.Runtime.InteropServices;
+using Windows.Devices.Enumeration;
 using Windows.Devices.Enumeration.Pnp;
 using Windows.Devices.Radios;
 
 namespace Doca;
 
-internal sealed record BtDevice(ulong Address, string Name, uint ClassOfDevice, bool Connected, int? Battery)
+/// <summary>A paired device. LeId is set for Bluetooth LE devices, which come from WinRT instead of bthprops.</summary>
+internal sealed record BtDevice(ulong Address, string Name, uint ClassOfDevice, bool Connected, int? Battery, string? LeId = null)
 {
     public string AddressHex => Address.ToString("x12");
+    public bool IsLowEnergy => LeId != null;
     public int MajorClass => (int)((ClassOfDevice >> 8) & 0x1F);
     public int MinorClass => (int)((ClassOfDevice >> 2) & 0x3F);
     public bool IsAudio => MajorClass == 4;
@@ -124,7 +127,36 @@ internal static class Bluetooth
         }
         catch (DllNotFoundException) { }
         catch (Exception ex) { App.Log(ex); }
+        // LE devices (BLE keyboards, mice…) are invisible to bthprops. A device that speaks both shows up
+        // in both lists (the Echo Dot has an LE node), so the classic entry wins.
+        foreach (var le in leDevices)
+            if (!list.Any(d => d.Name.Equals(le.Name, StringComparison.OrdinalIgnoreCase))) list.Add(le);
         return list.OrderByDescending(d => d.Connected).ThenBy(d => d.Name).ToList();
+    }
+
+    private static List<BtDevice> leDevices = new();
+    private const string LeProtocol = "{bb7bb05e-5972-42b5-94fc-76eaa7084d49}";
+
+    /// <summary>Paired Bluetooth LE devices, cached for <see cref="Devices"/> (an async WinRT query, so it is refreshed apart).</summary>
+    public static async Task RefreshLowEnergyAsync()
+    {
+        var result = new List<BtDevice>();
+        try
+        {
+            string q = $"System.Devices.Aep.ProtocolId:=\"{LeProtocol}\" AND System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#True";
+            var all = await DeviceInformation.FindAllAsync(q, new[] { "System.Devices.Aep.IsConnected", "System.Devices.Aep.DeviceAddress" }, DeviceInformationKind.AssociationEndpoint);
+            foreach (var d in all)
+            {
+                if (string.IsNullOrWhiteSpace(d.Name)) continue;
+                bool connected = d.Properties.TryGetValue("System.Devices.Aep.IsConnected", out var c) && c is true;
+                ulong addr = 0;
+                if (d.Properties.TryGetValue("System.Devices.Aep.DeviceAddress", out var a) && a is string s)
+                    ulong.TryParse(s.Replace(":", ""), System.Globalization.NumberStyles.HexNumber, null, out addr);
+                result.Add(new BtDevice(addr, d.Name, 0, connected, battery.TryGetValue(addr.ToString("x12"), out var b) ? b : null, d.Id));
+            }
+        }
+        catch (Exception ex) { App.Log(ex); }
+        leDevices = result;
     }
 
     /// <summary>Battery level published by connected devices (Windows 11 "{104EA319…} 2" property).</summary>
@@ -241,4 +273,228 @@ internal static class Bluetooth
     }
 
     #endregion
+
+    #region Connect / disconnect / forget any classic device
+
+    [StructLayout(LayoutKind.Sequential)] private struct FIND_RADIO_PARAMS { public int dwSize; }
+
+    [DllImport("bthprops.cpl")] private static extern int BluetoothEnumerateInstalledServices(IntPtr radio, ref DEVICE_INFO info, ref int count, [Out] Guid[] services);
+    [DllImport("bthprops.cpl")] private static extern int BluetoothSetServiceState(IntPtr radio, ref DEVICE_INFO info, ref Guid service, int flags);
+    [DllImport("bthprops.cpl")] private static extern int BluetoothRemoveDevice(ref ulong address);
+    [DllImport("bthprops.cpl")] private static extern IntPtr BluetoothFindFirstRadio(ref FIND_RADIO_PARAMS p, out IntPtr radio);
+    [DllImport("bthprops.cpl")] private static extern bool BluetoothFindRadioClose(IntPtr find);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(IntPtr device, uint code, ref ulong input, int inputSize, IntPtr output, int outputSize, out int returned, IntPtr overlapped);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+
+    private const uint IOCTL_BTH_DISCONNECT_DEVICE = 0x41000C; // CTL_CODE(FILE_DEVICE_BLUETOOTH, 3, METHOD_BUFFERED, FILE_ANY_ACCESS)
+
+    // Profiles whose driver, when (re)installed, makes Windows page the device and open the link:
+    // A2DP sink, Hands-Free, Headset, HID.
+    private static readonly Guid[] ConnectingServices =
+    {
+        new("0000110B-0000-1000-8000-00805F9B34FB"), new("0000111E-0000-1000-8000-00805F9B34FB"),
+        new("00001108-0000-1000-8000-00805F9B34FB"), new("00001124-0000-1000-8000-00805F9B34FB"),
+    };
+
+    /// <summary>
+    /// Connects or disconnects a paired device without Windows' Settings. Audio devices first try the KS
+    /// one-shot request (instant, what the Sound flyout does); otherwise connecting turns the device's
+    /// profiles off and on again, which is how Settings' own "Connect" reaches devices that have no audio
+    /// endpoint yet (endpoint missing, keyboards…), and disconnecting drops the link at the radio.
+    /// </summary>
+    public static async Task<bool> ConnectAsync(BtDevice d, bool connect)
+    {
+        if (d.IsLowEnergy) return false;
+        if (d.IsAudio && SetAudioConnected(d, connect)) return true;
+        return await Task.Run(() => connect ? CycleServices(d.Address) : DropLink(d.Address));
+    }
+
+    private static DEVICE_INFO? Find(ulong address)
+    {
+        var p = new SEARCH_PARAMS { dwSize = Marshal.SizeOf<SEARCH_PARAMS>(), fReturnAuthenticated = true, fReturnRemembered = true, fReturnConnected = true };
+        var info = new DEVICE_INFO { dwSize = Marshal.SizeOf<DEVICE_INFO>() };
+        IntPtr find = BluetoothFindFirstDevice(ref p, ref info);
+        if (find == IntPtr.Zero) return null;
+        try
+        {
+            do
+            {
+                if (info.Address == address) return info;
+                info = new DEVICE_INFO { dwSize = Marshal.SizeOf<DEVICE_INFO>() };
+            } while (BluetoothFindNextDevice(find, ref info));
+        }
+        finally { BluetoothFindDeviceClose(find); }
+        return null;
+    }
+
+    private static bool CycleServices(ulong address)
+    {
+        try
+        {
+            if (Find(address) is not DEVICE_INFO info) return false;
+            int count = 32;
+            var services = new Guid[count];
+            if (BluetoothEnumerateInstalledServices(IntPtr.Zero, ref info, ref count, services) != 0) return false;
+            var cycle = services.Take(count).Where(ConnectingServices.Contains).ToList();
+            bool ok = false;
+            foreach (var s in cycle)
+            {
+                var g = s;
+                int off = BluetoothSetServiceState(IntPtr.Zero, ref info, ref g, 0 /* DISABLE */);
+                int on = BluetoothSetServiceState(IntPtr.Zero, ref info, ref g, 1 /* ENABLE */);
+                if (on == 0) ok = true;
+                else App.Log(new Exception($"BluetoothSetServiceState {s} {info.szName}: off={off} on={on}"));
+            }
+            return ok;
+        }
+        catch (Exception ex) { App.Log(ex); return false; }
+    }
+
+    private static bool DropLink(ulong address)
+    {
+        try
+        {
+            var p = new FIND_RADIO_PARAMS { dwSize = Marshal.SizeOf<FIND_RADIO_PARAMS>() };
+            IntPtr find = BluetoothFindFirstRadio(ref p, out IntPtr radio);
+            if (find == IntPtr.Zero) return false;
+            BluetoothFindRadioClose(find);
+            try
+            {
+                ulong a = address;
+                if (DeviceIoControl(radio, IOCTL_BTH_DISCONNECT_DEVICE, ref a, sizeof(ulong), IntPtr.Zero, 0, out _, IntPtr.Zero)) return true;
+                App.Log(new Exception($"IOCTL_BTH_DISCONNECT_DEVICE: {Marshal.GetLastWin32Error()}"));
+                return false;
+            }
+            finally { CloseHandle(radio); }
+        }
+        catch (Exception ex) { App.Log(ex); return false; }
+    }
+
+    /// <summary>Removes the pairing (Settings' "Remove device").</summary>
+    public static async Task<bool> ForgetAsync(BtDevice d)
+    {
+        try
+        {
+            if (d.LeId != null)
+            {
+                var info = await DeviceInformation.CreateFromIdAsync(d.LeId);
+                var r = await info.Pairing.UnpairAsync();
+                return r.Status is DeviceUnpairingResultStatus.Unpaired or DeviceUnpairingResultStatus.AlreadyUnpaired;
+            }
+            ulong a = d.Address;
+            return await Task.Run(() => BluetoothRemoveDevice(ref a) == 0);
+        }
+        catch (Exception ex) { App.Log(ex); return false; }
+    }
+
+    #endregion
+
+    #region Pairing new devices
+
+    public enum PairPrompt { Confirm, ShowPin, ComparePin, EnterPin }
+
+    /// <summary>
+    /// Pairs through WinRT custom pairing, so no Windows dialog shows up: ask answers the device's request
+    /// (true + optional PIN accepts). It is called on a thread pool thread.
+    /// </summary>
+    public static async Task<string?> PairAsync(string id, Func<PairPrompt, string, Task<(bool ok, string? pin)>> ask)
+    {
+        try
+        {
+            var info = await DeviceInformation.CreateFromIdAsync(id);
+            var custom = info.Pairing.Custom;
+            async void OnRequest(DeviceInformationCustomPairing _, DevicePairingRequestedEventArgs e)
+            {
+                var deferral = e.GetDeferral();
+                try
+                {
+                    var prompt = e.PairingKind switch
+                    {
+                        DevicePairingKinds.DisplayPin => PairPrompt.ShowPin,
+                        DevicePairingKinds.ConfirmPinMatch => PairPrompt.ComparePin,
+                        DevicePairingKinds.ProvidePin => PairPrompt.EnterPin,
+                        _ => PairPrompt.Confirm,
+                    };
+                    var (ok, pin) = await ask(prompt, e.Pin ?? "");
+                    if (ok)
+                    {
+                        if (prompt == PairPrompt.EnterPin) e.Accept(pin ?? "");
+                        else e.Accept();
+                    }
+                }
+                catch (Exception ex) { App.Log(ex); }
+                finally { deferral.Complete(); }
+            }
+            custom.PairingRequested += OnRequest;
+            try
+            {
+                var kinds = DevicePairingKinds.ConfirmOnly | DevicePairingKinds.DisplayPin | DevicePairingKinds.ConfirmPinMatch | DevicePairingKinds.ProvidePin;
+                var r = await custom.PairAsync(kinds, DevicePairingProtectionLevel.Default);
+                return r.Status switch
+                {
+                    DevicePairingResultStatus.Paired or DevicePairingResultStatus.AlreadyPaired => null,
+                    DevicePairingResultStatus.AuthenticationTimeout => "O tempo para confirmar acabou.",
+                    DevicePairingResultStatus.PairingCanceled or DevicePairingResultStatus.RejectedByHandler => "Pareamento cancelado.",
+                    DevicePairingResultStatus.AuthenticationFailure or DevicePairingResultStatus.Failed => "O dispositivo recusou o código.",
+                    DevicePairingResultStatus.ConnectionRejected or DevicePairingResultStatus.NoSupportedProfiles => "O dispositivo recusou a conexão.",
+                    DevicePairingResultStatus.NotReadyToPair or DevicePairingResultStatus.HardwareFailure => "O dispositivo não está em modo de pareamento.",
+                    _ => $"Não foi possível parear ({r.Status}).",
+                };
+            }
+            finally { custom.PairingRequested -= OnRequest; }
+        }
+        catch (Exception ex) { App.Log(ex); return "Não foi possível parear."; }
+    }
+
+    #endregion
+}
+
+internal sealed record BtFound(string Id, string Name, bool LowEnergy);
+
+/// <summary>
+/// Looks for unpaired devices nearby (classic and LE) while alive. An unpaired-AEP watcher makes Windows
+/// run an inquiry/LE scan, like Settings' "Add device". Events arrive on a thread pool thread.
+/// </summary>
+internal sealed class BtScanner : IDisposable
+{
+    private const string ClassicProtocol = "{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}", LeProtocol = "{bb7bb05e-5972-42b5-94fc-76eaa7084d49}";
+    private readonly DeviceWatcher watcher;
+    private readonly Dictionary<string, DeviceInformation> seen = new();
+
+    /// <summary>Raised with the current list of named devices whenever it changes.</summary>
+    public event Action<List<BtFound>>? Changed;
+
+    public BtScanner()
+    {
+        string q = $"(System.Devices.Aep.ProtocolId:=\"{ClassicProtocol}\" OR System.Devices.Aep.ProtocolId:=\"{LeProtocol}\")" +
+                   " AND System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#False";
+        watcher = DeviceInformation.CreateWatcher(q, new[] { "System.Devices.Aep.ProtocolId" }, DeviceInformationKind.AssociationEndpoint);
+        watcher.Added += (_, d) => { lock (seen) seen[d.Id] = d; Raise(); };
+        // LE advertisements often name the device only in a later update.
+        watcher.Updated += (_, u) => { lock (seen) { if (seen.TryGetValue(u.Id, out var d)) d.Update(u); } Raise(); };
+        watcher.Removed += (_, u) => { lock (seen) seen.Remove(u.Id); Raise(); };
+        watcher.Start();
+    }
+
+    private void Raise()
+    {
+        List<BtFound> list;
+        lock (seen)
+        {
+            list = seen.Values
+                // Unnamed LE beacons and "Bluetooth XX:XX:…" placeholders are noise nobody can pick from.
+                .Where(d => !string.IsNullOrWhiteSpace(d.Name) && !d.Name.StartsWith("Bluetooth ", StringComparison.OrdinalIgnoreCase))
+                .Select(d => new BtFound(d.Id, d.Name, d.Properties.TryGetValue("System.Devices.Aep.ProtocolId", out var p) && p is Guid g && g == new Guid(LeProtocol)))
+                .GroupBy(f => f.Name).Select(g => g.OrderBy(f => f.LowEnergy).First()) // same device over classic and LE: pair the classic one
+                .OrderBy(f => f.Name).ToList();
+        }
+        Changed?.Invoke(list);
+    }
+
+    public void Dispose()
+    {
+        try { if (watcher.Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted) watcher.Stop(); }
+        catch (Exception ex) { App.Log(ex); }
+    }
 }

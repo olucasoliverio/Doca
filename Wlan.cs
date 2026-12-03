@@ -18,6 +18,8 @@ internal static class Wlan
     [DllImport("wlanapi.dll")] private static extern int WlanDisconnect(IntPtr handle, ref Guid iface, IntPtr reserved);
     [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)]
     private static extern int WlanSetProfile(IntPtr handle, ref Guid iface, uint flags, string xml, string? security, bool overwrite, IntPtr reserved, out uint reason);
+    [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)]
+    private static extern int WlanDeleteProfile(IntPtr handle, ref Guid iface, string profile, IntPtr reserved);
     [DllImport("wlanapi.dll")] private static extern void WlanFreeMemory(IntPtr p);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -122,8 +124,22 @@ internal static class Wlan
     /// <summary>Whether Doca can create a profile for this network itself (personal/open security).</summary>
     public static bool CanJoin(WifiNetwork n) => n.Auth is 1 or 4 or 7 or 9 || !n.Secured;
 
+    /// <summary>Deletes a saved network (Settings' "Forget"); Windows disconnects if it is the current one.</summary>
+    public static bool Forget(string profile)
+    {
+        if (Interface() is not Guid g) return false;
+        return WlanDeleteProfile(handle, ref g, profile, IntPtr.Zero) == 0;
+    }
+
+    /// <summary>
+    /// A network that does not broadcast its name: Windows can only reach it with a profile marked
+    /// nonBroadcast. Without a scan result there is no security info, so a password means WPA2-Personal.
+    /// </summary>
+    public static bool JoinHidden(string ssid, string? password) =>
+        Join(new WifiNetwork(ssid, 0, !string.IsNullOrEmpty(password), false, false, null, string.IsNullOrEmpty(password) ? 1 : 7), password, hidden: true);
+
     /// <summary>Creates a profile for a new network (password optional for open ones) and connects.</summary>
-    public static bool Join(WifiNetwork n, string? password)
+    public static bool Join(WifiNetwork n, string? password, bool hidden = false)
     {
         if (Interface() is not Guid g) return false;
         string ssid = SecurityElement.Escape(n.Ssid) ?? n.Ssid;
@@ -139,7 +155,7 @@ internal static class Wlan
             <?xml version="1.0"?>
             <WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
               <name>{ssid}</name>
-              <SSIDConfig><SSID><hex>{hex}</hex><name>{ssid}</name></SSID></SSIDConfig>
+              <SSIDConfig><SSID><hex>{hex}</hex><name>{ssid}</name></SSID>{(hidden ? "<nonBroadcast>true</nonBroadcast>" : "")}</SSIDConfig>
               <connectionType>ESS</connectionType>
               <connectionMode>auto</connectionMode>
               <MSM><security>{security}</security></MSM>
