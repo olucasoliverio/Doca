@@ -196,17 +196,24 @@ internal sealed class MenuBarWindow : Window
         nowPlayingPanel.Children.Add(equalizer);
         nowPlayingItem = Item(nowPlayingPanel, b => Flyout.Toggle("media", b, () => new MediaFlyout(cfg)), null);
         right.Children.Add(nowPlayingItem);
-        right.Children.Add(Item(Glyph(""), _ => SpotlightWindow.Toggle(cfg), "Spotlight (Alt+Espaço)", pad: 7));
+        // Spotlight, Control Center and power have buttons/tabs in the island's panel: on the bar too they were
+        // the same thing twice. Network and volume stay as at-a-glance indicators.
+        void AddUnlessOnIsland(FrameworkElement item)
+        {
+            if (cfg.DynamicIsland) item.Visibility = Visibility.Collapsed;
+            right.Children.Add(item);
+        }
+        AddUnlessOnIsland(Item(Glyph(""), _ => SpotlightWindow.Toggle(cfg), "Spotlight (Alt+Espaço)", pad: 7));
         right.Children.Add(batteryItem);
         right.Children.Add(bluetoothItem);
         right.Children.Add(wifiItem);
         right.Children.Add(volumeItem);
-        right.Children.Add(Item(Glyph(""), b => Flyout.Toggle("control", b, () => new ControlCenterFlyout(cfg)), "Central de Controle", pad: 7));
+        AddUnlessOnIsland(Item(Glyph(""), b => Flyout.Toggle("control", b, () => new ControlCenterFlyout(cfg)), "Central de Controle", pad: 7));
         var clockItem = Item(clock, b => Flyout.Toggle("calendar", b, () => new CalendarFlyout(cfg)), null, pad: 10);
         // The island in the middle shows the time (and opens the calendar): one clock is enough.
         if (cfg.DynamicIsland) clockItem.Visibility = Visibility.Collapsed;
         right.Children.Add(clockItem);
-        right.Children.Add(Item(Glyph(""), b => Open(b, PowerMenu(cfg)), "Desligar, reiniciar, suspender", pad: 7));
+        AddUnlessOnIsland(Item(Glyph(""), b => Open(b, PowerMenu(cfg)), "Desligar, reiniciar, suspender", pad: 7));
 
         // Transparente has no background at all, like the iPhone's status bar around the island: no strip,
         // just text and icons on the wallpaper (the shadow below keeps them readable).
