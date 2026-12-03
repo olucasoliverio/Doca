@@ -214,6 +214,7 @@ internal sealed class IslandWindow : Window
     [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
     [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
 
     private readonly DocaConfig cfg;
     private readonly Window? bar;
@@ -255,7 +256,16 @@ internal sealed class IslandWindow : Window
     private AppBar? appBar;
     private readonly DispatcherTimer hudTimer = new(), hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(280) },
         leaveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) }, clockTimer = new(),
-        followTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+        followTimer = new() { Interval = TimeSpan.FromMilliseconds(250) },
+        yieldTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+
+    /// <summary>Stepped aside (IslandYield): a thin line at the top edge with an empty window region.</summary>
+    private bool yielded;
+    /// <summary>The pointer reached the island along the top edge: it wants the island, so it doesn't step aside.</summary>
+    private bool cameByEdge;
+    private long edgeSince;
+    private double yieldW, yieldH;
+    private readonly Border slim = new();
 
     // Standalone: capped so a tall bar setting doesn't make a chunky pill (iPhone's is slim).
     private double Collapsed => standalone ? Math.Round(31 * SizeScale) : Math.Max(16, cfg.MenuBarHeight - 4);
@@ -400,6 +410,11 @@ internal sealed class IslandWindow : Window
             clockTimer.Tick += (_, _) => UpdateClock();
             tracker.FullscreenChanged += UpdateVisibility;
             UpdateClock();
+            if (cfg.IslandYield && !cfg.IslandReserveTop)
+            {
+                yieldTimer.Tick += (_, _) => YieldTick();
+                yieldTimer.Start();
+            }
         }
 
         Island.Activity += OnActivity;
@@ -429,6 +444,7 @@ internal sealed class IslandWindow : Window
             leaveTimer.Stop();
             clockTimer.Stop();
             followTimer.Stop();
+            yieldTimer.Stop();
             if (animating) CompositionTarget.Rendering -= OnFrame;
             outsideClicks?.Dispose();
             appBar?.Release();
@@ -441,6 +457,68 @@ internal sealed class IslandWindow : Window
     }
 
     private bool CanExpand => standalone || NowPlaying.HasSession;
+
+    /// <summary>
+    /// IslandYield, without a mouse hook: the cursor position, 4x a second far from the island and 25x near
+    /// the top. Coming near from below (on the way to a browser tab or link under the island) makes it step
+    /// aside: a thin line and no window region, so the click lands on the app. Resting on the top edge over it
+    /// (~0.3 s, a pointer still there rather than a click on a tab's top pixel) brings it back, opened.
+    /// </summary>
+    private void YieldTick()
+    {
+        if (hwnd == IntPtr.Zero || !IsVisible || !Native.GetCursorPos(out var pt) || !Native.GetWindowRect(hwnd, out var r)) return;
+        int cx = (r.Left + r.Right) / 2, top = r.Top;
+
+        var interval = TimeSpan.FromMilliseconds(Math.Abs(pt.Y - top) < 250 * scale && Math.Abs(pt.X - cx) < 400 * scale ? 40 : 250);
+        if (yieldTimer.Interval != interval) yieldTimer.Interval = interval;
+
+        // In use: the panel, a menu from it, a drag out of the shelf.
+        if (hovering || holds > 0 || menusOpen > 0 || Flyout.IsOpen)
+        {
+            if (yielded) { yielded = false; Refresh(); }
+            cameByEdge = false;
+            return;
+        }
+
+        // The zone: what the island covers now (a notice is bigger than the clock), plus a margin around it;
+        // a little more to leave it than to enter it, so it doesn't flicker on the border.
+        double zw = yielded ? yieldW : Math.Max(w, rest.DesiredWidth + 14), zh = yielded ? yieldH : inset + Math.Max(h, Collapsed);
+        double margin = yielded ? 40 : 24;
+        bool near = Math.Abs(pt.X - cx) <= (zw / 2 + margin) * scale && pt.Y >= top && pt.Y <= top + (zh + margin) * scale;
+        bool atEdge = pt.Y <= top + 1 && Math.Abs(pt.X - cx) <= (zw / 2 + margin) * scale;
+        if (!near) cameByEdge = false;
+
+        if (!yielded)
+        {
+            if (atEdge) cameByEdge = true;
+            // Left button held: dragging (files to the shelf) is aimed at the island.
+            if (near && !atEdge && !cameByEdge && (GetAsyncKeyState(0x01) & 0x8000) == 0)
+            {
+                yielded = true;
+                yieldW = zw;
+                yieldH = zh;
+                edgeSince = 0;
+                Refresh();
+            }
+            return;
+        }
+
+        if (atEdge)
+        {
+            long now = Environment.TickCount64;
+            if (edgeSince == 0) edgeSince = now;
+            else if (now - edgeSince >= 300)
+            {
+                yielded = false;
+                cameByEdge = true;
+                edgeSince = 0;
+                Expand();
+            }
+            return;
+        }
+        edgeSince = 0;
+        if (!near) { yielded = false; Refresh(); }
+    }
 
     /// <summary>Something inside the panel needs it open (a file being dragged out of the shelf).</summary>
     private int holds;
@@ -642,6 +720,15 @@ internal sealed class IslandWindow : Window
         if (!hovering && dashboard != null) dashboard = null; // dropped from the tree below → borrowed content released
         // Hand cursor on the closed pill: it opens on click.
         Cursor = !hovering && (CanExpand || hud is StatusActivity { Click: not null } || hud is NoticeActivity) ? Cursors.Hand : null;
+
+        // Stepped aside: a faint line where the island was, whatever it would show (notices wait for the pointer to leave).
+        bool aside = yielded && !hovering;
+        pill.Opacity = aside ? 0.45 : 1;
+        if (aside)
+        {
+            Show(slim, Math.Clamp(yieldW * 0.5, 36, 160), 4);
+            return;
+        }
 
         if (hovering && standalone)
         {
@@ -863,6 +950,8 @@ internal sealed class IslandWindow : Window
     private void SetRegion(double width, double height)
     {
         if (hwnd == IntPtr.Zero) return;
+        // Stepped aside: nothing of the window takes clicks.
+        if (yielded && !hovering) width = 0;
         if (width <= 0 || height <= 0) { SetWindowRgn(hwnd, CreateRectRgn(0, 0, 0, 0), true); return; }
         int full = (int)Math.Round(MaxW * scale);
         // Shoulders included.

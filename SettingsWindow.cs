@@ -292,6 +292,8 @@ internal sealed class SettingsWindow : Window
                 () => cfg.IslandOpenOnHover, v => { cfg.IslandOpenOnHover = v; Changed(Apply.Screens); }),
             Toggle("Reservar espaço no topo", "Janelas maximizadas começam logo abaixo da ilha, então nada fica escondido embaixo dela. Desligado: as janelas usam a tela inteira e a ilha fica por cima.",
                 () => cfg.IslandReserveTop, v => { cfg.IslandReserveTop = v; Changed(Apply.Screens); }),
+            Toggle("Sair do caminho", "Quando o mouse chega perto vindo de baixo (abas e links do navegador), a ilha vira um fio fino e os cliques passam para o que está embaixo. Para usar a ilha, encoste o mouse na borda de cima da tela.",
+                () => cfg.IslandYield, v => { cfg.IslandYield = v; Changed(Apply.Screens); }),
             Row("Telas", "Uma ilha em cada monitor, só na principal, ou uma só que vai para a tela onde está o mouse.",
                 Choice(new[] { "Todas", "Só a principal", "Seguir o mouse" },
                     () => cfg.IslandFollowCursor ? "Seguir o mouse" : cfg.MenuBarAllScreens ? "Todas" : "Só a principal",
