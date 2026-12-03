@@ -224,9 +224,7 @@ internal sealed class CalendarFlyout : Flyout
         Body.Children.Add(header);
         Body.Children.Add(grid);
         Body.Children.Add(Divider());
-        Body.Children.Add(Footer(
-            Link("Notificações", () => Shell.WinKey(0x4E)),
-            Link("Data e hora…", () => Shell.Open("ms-settings:dateandtime"))));
+        Body.Children.Add(Footer(Link("Notificações", () => Shell.WinKey(0x4E))));
 
         tick.Tick += (_, _) => UpdateTime();
         Body.Loaded += (_, _) => tick.Start();
@@ -320,10 +318,6 @@ internal sealed class SoundFlyout : Flyout
 
         Body.Children.Add(Caption("Saída"));
         Body.Children.Add(devices);
-        Body.Children.Add(Divider());
-        Body.Children.Add(Footer(
-            Link("Mixer de volume", () => Shell.Open("ms-settings:apps-volume")),
-            Link("Configurações de som", () => Shell.Open("ms-settings:sound"))));
 
         Refresh();
         FillDevices();
@@ -418,13 +412,16 @@ internal sealed class BluetoothFlyout : Flyout
         };
         // Connection changes and battery reports arrive over a few seconds; keep the list current while open.
         refresh.Tick += async (_, _) => { await Bluetooth.RefreshLowEnergyAsync(); Fill(); };
-        Closed += (_, _) =>
+        // Body, not window, events: the island's Controls show this content without ever showing the window.
+        void Stop()
         {
             refresh.Stop();
             pendingAsk?.TrySetResult((false, null));
             StopScan();
-        };
-        Loaded += async (_, _) =>
+        }
+        Closed += (_, _) => Stop();
+        Body.Unloaded += (_, _) => Stop();
+        Body.Loaded += async (_, _) =>
         {
             await Bluetooth.LoadRadiosAsync();
             Fill();
@@ -675,7 +672,7 @@ internal sealed class WifiFlyout : Flyout
             if (!await Bluetooth.SetWifiOnAsync(on)) status.Text = "O Windows não permitiu mudar o Wi-Fi.";
             Later(2.5);
         };
-        Loaded += async (_, _) =>
+        Body.Loaded += async (_, _) =>
         {
             await Bluetooth.LoadRadiosAsync();
             power.Visibility = Bluetooth.HasWifiRadio ? Visibility.Visible : Visibility.Collapsed;
@@ -691,6 +688,7 @@ internal sealed class WifiFlyout : Flyout
 
         refresh.Tick += (_, _) => { refresh.Stop(); Fill(); };
         Closed += (_, _) => refresh.Stop();
+        Body.Unloaded += (_, _) => refresh.Stop();
 
         Wlan.Scan();
         Fill();

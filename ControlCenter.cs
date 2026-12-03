@@ -206,8 +206,8 @@ internal sealed class ControlCenterFlyout : Flyout
     {
         this.cfg = cfg;
         var tiles = new UniformGrid { Columns = 2 };
-        wifi = Tile("", "Wi-Fi", ToggleWifi, () => Flyout.Toggle("wifi", Anchor!, () => new WifiFlyout(cfg)));
-        bluetooth = Tile("", "Bluetooth", ToggleBluetooth, () => Flyout.Toggle("bluetooth", Anchor!, () => new BluetoothFlyout(cfg)));
+        wifi = Tile("", "Wi-Fi", ToggleWifi, () => OpenPage(new WifiFlyout(cfg)));
+        bluetooth = Tile("", "Bluetooth", ToggleBluetooth, () => OpenPage(new BluetoothFlyout(cfg)));
         dark = Tile("", "Modo escuro", ToggleDark, null);
         var project = Tile("", "Projetar", () => { CloseFlyout(); Shell.WinKey(0x50); }, null);
         project.detail.Text = "Segunda tela";
@@ -227,16 +227,13 @@ internal sealed class ControlCenterFlyout : Flyout
         sound.Children.Add(outputName);
         outputName.Margin = new Thickness(30, 0, 0, 0);
         outputName.Cursor = System.Windows.Input.Cursors.Hand;
-        outputName.MouseLeftButtonUp += (_, _) => Flyout.Toggle("sound", Anchor!, () => new SoundFlyout(cfg));
+        outputName.MouseLeftButtonUp += (_, _) => OpenPage(new SoundFlyout(cfg));
         // Volume per app (EarTrumpet-style), right under the master volume.
         sound.Children.Add(new AppMixer());
         Body.Children.Add(Section("Som", sound));
         volume.ValueChanged += (_, e) => { if (!updatingVolume) { Audio.SetLevel((float)(e.NewValue / 100)); UpdateVolumeGlyph(); } };
 
         if (NowPlaying.HasSession && !embedded) Body.Children.Add(Section(null, new PlayerView(compact: true)));
-
-        Body.Children.Add(Divider());
-        Body.Children.Add(Footer(Link("Configurações…", () => Shell.Open("ms-settings:"))));
 
         RefreshVolume();
         dark.circle.Background = Theme.Dark ? Accent : circleOff;
@@ -254,6 +251,46 @@ internal sealed class ControlCenterFlyout : Flyout
         void Release() { foreach (var m in monitors) m.Dispose(); monitors.Clear(); }
         Body.Unloaded += (_, _) => Release();
         Closed += (_, _) => Release();
+    }
+
+    private UIElement[]? mainPage;
+    private Flyout? page;
+
+    /// <summary>
+    /// Shows a detailed panel (Wi-Fi, Bluetooth, output) in place of the controls, with a way back, instead of
+    /// opening another window beside the island that looked like Windows' own flyout.
+    /// </summary>
+    private void OpenPage(Flyout detail)
+    {
+        ClosePage();
+        mainPage = Body.Children.Cast<UIElement>().ToArray();
+        page = detail;
+        var content = detail.Detach(Anchor ?? Body);
+        var back = new Button
+        {
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(6, 4, 10, 4),
+            Margin = new Thickness(-4, 0, 0, 6), HorizontalAlignment = HorizontalAlignment.Left, Cursor = System.Windows.Input.Cursors.Hand,
+        };
+        var label = new StackPanel { Orientation = Orientation.Horizontal };
+        label.Children.Add(Glyph("\uE72B", 12));
+        label.Children.Add(new TextBlock { Text = "Controles", FontSize = 12.5, Margin = new Thickness(7, 0, 0, 0), Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center });
+        back.Content = label;
+        back.Click += (_, _) => ClosePage();
+        Body.Children.Clear();
+        Body.Children.Add(back);
+        Body.Children.Add(content);
+    }
+
+    private void ClosePage()
+    {
+        if (mainPage == null) return;
+        Body.Children.Clear(); // the page's content unloads: its timers and scans stop
+        foreach (var e in mainPage) Body.Children.Add(e);
+        mainPage = null;
+        page?.Close();
+        page = null;
+        RefreshRadios();
+        RefreshVolume();
     }
 
     private Border Section(string? title, UIElement content)

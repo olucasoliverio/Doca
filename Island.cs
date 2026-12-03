@@ -377,6 +377,12 @@ internal sealed class IslandWindow : Window
             if (hovering) leaveTimer.Start();
             else Refresh();
         };
+        // Text fields in the panel (Wi-Fi password, Bluetooth PIN, hidden network): the island never takes focus
+        // (WS_EX_NOACTIVATE), so the keys would go to the app behind. A click into one lets it activate, until it closes.
+        PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (hovering && e.OriginalSource is DependencyObject d && TextInputAt(d) is { } input) AllowTyping(input);
+        };
         // A click on the small pill opens it right away.
         MouseLeftButtonUp += (_, _) =>
         {
@@ -815,10 +821,39 @@ internal sealed class IslandWindow : Window
         Refresh();
     }
 
+    private bool typing;
+
+    private static UIElement? TextInputAt(DependencyObject? d)
+    {
+        while (d != null)
+        {
+            if (d is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox) return (UIElement)d;
+            d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+        }
+        return null;
+    }
+
+    private void AllowTyping(UIElement input)
+    {
+        if (!typing)
+        {
+            typing = true;
+            Native.SetWindowLongPtr(hwnd, Native.GWL_EXSTYLE, new IntPtr(Native.ExStyle(hwnd) & ~Native.WS_EX_NOACTIVATE));
+        }
+        // Allowed: the click that got here is this process' input.
+        Activate();
+        Dispatcher.BeginInvoke(() => input.Focus(), DispatcherPriority.Input);
+    }
+
     private void Collapse()
     {
         outsideClicks?.Dispose();
         outsideClicks = null;
+        if (typing)
+        {
+            typing = false;
+            Native.SetWindowLongPtr(hwnd, Native.GWL_EXSTYLE, new IntPtr(Native.ExStyle(hwnd) | Native.WS_EX_NOACTIVATE));
+        }
         if (!hovering) return;
         hovering = false;
         Refresh();
