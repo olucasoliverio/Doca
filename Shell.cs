@@ -435,7 +435,7 @@ internal static class Shell
             if (!Directory.Exists(root)) continue;
             try
             {
-                foreach (var lnk in Directory.EnumerateFiles(root, "*.lnk", SearchOption.AllDirectories))
+                foreach (var lnk in Directory.EnumerateFiles(root, "*.lnk", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.System }))
                     if (ResolveShortcut(lnk) is { } target && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) list.Add((lnk, target));
             }
             catch (Exception ex) { App.Log(ex); }

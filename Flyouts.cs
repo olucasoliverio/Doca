@@ -292,6 +292,10 @@ internal sealed class SoundFlyout : Flyout
     private readonly TextBlock value = new() { Width = 40, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button mute = new() { Padding = new Thickness(8, 6, 8, 6), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
     private bool updating;
+    // Extra loudness (Equalizer APO preamp + limiter) for the output Doca manages it on: see Boost.
+    private readonly Grid boostRow = new() { Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed };
+    private readonly Slider boost = new() { Minimum = 0, Maximum = Boost.Max, VerticalAlignment = VerticalAlignment.Center, IsMoveToPointEnabled = true, IsSnapToTickEnabled = true, TickFrequency = 1 };
+    private readonly TextBlock boostValue = new() { Width = 40, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
 
     public SoundFlyout(DocaConfig cfg) : base(cfg, 330)
     {
@@ -308,6 +312,22 @@ internal sealed class SoundFlyout : Flyout
         row.Children.Add(value);
         Body.Children.Add(row);
         Body.Children.Add(new AppMixer());
+
+        boostRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        boostRow.ColumnDefinitions.Add(new ColumnDefinition());
+        boostRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        boostRow.Children.Add(new TextBlock { Text = "Reforço", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0),
+            ToolTip = "Deixa esta saída mais forte (com limitador, sem distorcer): o volume do próprio aparelho pode ficar mais baixo" });
+        Grid.SetColumn(boost, 1);
+        boostRow.Children.Add(boost);
+        Grid.SetColumn(boostValue, 2);
+        boostRow.Children.Add(boostValue);
+        Body.Children.Add(boostRow);
+        boost.ValueChanged += (_, e) =>
+        {
+            boostValue.Text = $"+{e.NewValue:0} dB";
+            if (!updating) Boost.Set(e.NewValue);
+        };
 
         mute.Click += (_, _) => { Audio.ToggleMute(); Refresh(); };
         slider.ValueChanged += (_, e) =>
@@ -343,7 +363,17 @@ internal sealed class SoundFlyout : Flyout
     private void FillDevices()
     {
         devices.Children.Clear();
-        foreach (var d in Audio.Outputs())
+        var outputs = Audio.Outputs();
+        double? db = outputs.FirstOrDefault(o => o.IsDefault) is { } current ? Boost.For(current.Name) : null;
+        boostRow.Visibility = db != null ? Visibility.Visible : Visibility.Collapsed;
+        if (db != null)
+        {
+            updating = true;
+            boost.Value = db.Value;
+            updating = false;
+            boostValue.Text = $"+{boost.Value:0} dB";
+        }
+        foreach (var d in outputs)
         {
             bool headset = d.Name.Contains("fone", StringComparison.OrdinalIgnoreCase) || d.Name.Contains("head", StringComparison.OrdinalIgnoreCase);
             var check = d.IsDefault ? Glyph("", 13) : null;
