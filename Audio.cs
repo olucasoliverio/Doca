@@ -172,6 +172,22 @@ internal static class Audio
         if (delta > 0) ep.SetMute(false, ref ctx);
     }
 
+    /// <summary>
+    /// One press of a volume key, the way Windows does it: 2% steps snapped to the grid (a level set by a
+    /// slider, like 37%, goes to 38/36), unmuting on the way up.
+    /// </summary>
+    public static void Step(int direction)
+    {
+        var ep = Endpoint();
+        if (ep == null || ep.GetMasterVolumeLevelScalar(out float l) < 0) return;
+        const float step = 0.02f;
+        float snapped = MathF.Round(l / step) * step;
+        float next = Math.Abs(snapped - l) > 0.001f && Math.Sign(snapped - l) == direction ? snapped : snapped + direction * step;
+        var ctx = Guid.Empty;
+        ep.SetMasterVolumeLevelScalar(Math.Clamp(next, 0f, 1f), ref ctx);
+        if (direction > 0) ep.SetMute(false, ref ctx);
+    }
+
     #region Change notifications (the island's volume HUD)
 
     /// <summary>Volume or mute changed (keyboard keys, mixer, any app). Raised on the UI thread.</summary>

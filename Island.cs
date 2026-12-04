@@ -50,6 +50,7 @@ internal static class Island
         started = true;
         Audio.StartWatching();
         Audio.VolumeChanged += (level, muted) => Notify(new LevelActivity(IslandGlyphs.Volume(level, muted), level, muted));
+        VolumeKeys.Start(cfg);
         BluetoothWatch.Start();
         CapsLockWatch.Start();
         // Each one checks its own setting when something happens, so the toggles apply without a restart.

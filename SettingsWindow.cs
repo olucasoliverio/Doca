@@ -346,6 +346,8 @@ internal sealed class SettingsWindow : Window
                 () => cfg.IslandPeripherals, v => { cfg.IslandPeripherals = v; Changed(Apply.Screens); }),
             Toggle("Ctrl+Alt+M muta o microfone", "Muta todos os microfones de uma vez (vale para qualquer app: Discord, jogo, chamada). Um microfone vermelho fica na ilha enquanto estiver mudo.",
                 () => cfg.IslandMicHotkey, v => { cfg.IslandMicHotkey = v; Changed(Apply.Hotkeys); }),
+            Toggle("Volume só na ilha", "As teclas de volume do teclado mostram o volume só na ilha, sem o aviso do Windows. Com uma janela de administrador em foco (ex.: cmd como admin) o Windows ainda mostra o dele.",
+                () => cfg.IslandVolumeKeys, v => { cfg.IslandVolumeKeys = v; cfg.Save(); }),
             Toggle("Claude Code na ilha", "Mostra quando o Claude está trabalhando e avisa quando ele precisa de você ou termina uma tarefa longa. Usa os hooks do Claude Code (Doca.exe --claude).",
                 () => cfg.IslandAgents, v => { cfg.IslandAgents = v; Changed(Apply.Screens); }),
             Toggle("Esconder de prints e gravações", "A ilha não aparece em capturas de tela, gravações nem transmissões (OBS, Discord).",

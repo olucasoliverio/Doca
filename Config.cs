@@ -107,6 +107,8 @@ internal sealed class DocaConfig
     public bool IslandPeripherals { get; set; } = true;
     /// <summary>Ctrl+Alt+M mutes every microphone.</summary>
     public bool IslandMicHotkey { get; set; } = true;
+    /// <summary>Volume keys handled by Doca, so only the island shows the volume (not Windows' OSD).</summary>
+    public bool IslandVolumeKeys { get; set; } = true;
     /// <summary>Coding agents (Claude Code hooks → "Doca.exe --claude …") on the island.</summary>
     public bool IslandAgents { get; set; } = true;
     /// <summary>"Entalhe" (glued to the top edge) or "Ilha" (floating, IslandGap below the edge).</summary>
