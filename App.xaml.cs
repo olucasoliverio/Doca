@@ -37,6 +37,10 @@ public partial class App : Application
         var islandCmd = new EventWaitHandle(false, EventResetMode.AutoReset, "Doca.Island");
         if (e.Args.Contains("--island")) { islandCmd.Set(); Shutdown(); return; }
 
+        // "Doca.exe --welcome" shows the first-run screen again.
+        var welcome = new EventWaitHandle(false, EventResetMode.AutoReset, "Doca.Welcome");
+        if (e.Args.Contains("--welcome")) { welcome.Set(); Shutdown(); return; }
+
         mutex = new Mutex(true, "Doca.SingleInstance", out bool created);
         if (!created && e.Args.Contains("--restart"))
         {
@@ -54,6 +58,7 @@ public partial class App : Application
 
         new Thread(() => { quit.WaitOne(); Dispatcher.BeginInvoke(() => Shutdown()); }) { IsBackground = true }.Start();
         new Thread(() => { while (settings.WaitOne()) Dispatcher.BeginInvoke(ShowSettings); }) { IsBackground = true }.Start();
+        new Thread(() => { while (welcome.WaitOne()) Dispatcher.BeginInvoke(() => WelcomeWindow.ShowSingle(cfg!)); }) { IsBackground = true }.Start();
         new Thread(() => { while (diag.WaitOne()) Dispatcher.BeginInvoke(WriteDiagnostics); }) { IsBackground = true }.Start();
         new Thread(() => { while (spotlight.WaitOne()) Dispatcher.BeginInvoke(() => SpotlightWindow.Toggle(cfg!)); }) { IsBackground = true }.Start();
         new Thread(() => { while (islandCmd.WaitOne()) Dispatcher.BeginInvoke(() => islands.Concat(bars.Select(b => b.OwnIsland).OfType<IslandWindow>()).FirstOrDefault(i => i.IsVisible)?.StepPanel()); }) { IsBackground = true }.Start();
@@ -75,6 +80,7 @@ public partial class App : Application
         CornerWindow.IsFullscreen = tracker.IsFullscreen;
         CreateScreens();
         if (e.Args.Contains("--settings")) ShowSettings();
+        if (cfg.FirstRun) WelcomeWindow.ShowSingle(cfg);
         tracker.FullscreenChanged += CornerWindow.BringAllToTop;
 
         // Safety net: Explorer sometimes re-shows its taskbar without a "show" event we can see.

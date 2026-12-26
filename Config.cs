@@ -150,6 +150,9 @@ internal sealed class DocaConfig
     /// <summary>Taskbar auto-hide state before Doca changed it; kept on disk so a crash can still restore it.</summary>
     public bool? TaskbarAutoHideBefore { get; set; }
 
+    /// <summary>There was no usable config: the welcome screen opens.</summary>
+    [JsonIgnore] public bool FirstRun { get; private set; }
+
     public static string Dir => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Doca");
     public static string FilePath => System.IO.Path.Combine(Dir, "config.json");
 
@@ -162,7 +165,9 @@ internal sealed class DocaConfig
 
     public static DocaConfig Load()
     {
-        var cfg = Read() ?? CreateDefault();
+        var saved = Read();
+        var cfg = saved ?? CreateDefault();
+        cfg.FirstRun = saved == null;
         foreach (var p in cfg.Pinned) cfg.Resolve(p);
         // Widgets added after a config was saved show up once; removing them afterwards sticks.
         if (!cfg.BatteriesWidgetAdded)

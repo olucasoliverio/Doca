@@ -66,9 +66,9 @@ internal sealed class SettingsWindow : Window
 
         pages = new (string, string, string, Color, Color, Func<UIElement>)[]
         {
-            ("", "Geral", "Inicialização, atalhos de teclado e a aparência da tela.", C(0x9A9AA0), C(0x5C5C62), General),
-            ("", "Dock", "Onde a Dock aparece, como se comporta e o tamanho dos ícones.", C(0x4C9BFF), C(0x1E62E0), DockPage),
-            ("", "Topo da tela", "A ilha ou a barra de menu no alto de cada monitor.", C(0xC07BFF), C(0x7B3FE4), MenuBarPage),
+            ("", "Geral", "Como o Doca convive com o Windows.", C(0x9A9AA0), C(0x5C5C62), General),
+            ("", "Dock", "Os apps na borda de baixo da tela.", C(0x4C9BFF), C(0x1E62E0), DockPage),
+            ("", "Topo da tela", "A ilha e a barra de menu.", C(0xC07BFF), C(0x7B3FE4), TopPage),
             ("", "Apps fixados", "Os apps que ficam sempre na Dock, na ordem em que aparecem.", C(0xFFB340), C(0xF2680A), PinnedPage),
             ("", "Sobre", "Versão, créditos e controle do Doca.", C(0x5AD0C8), C(0x1F8E9C), AboutPage),
         };
@@ -104,10 +104,14 @@ internal sealed class SettingsWindow : Window
 
     private void ShowPage(int n)
     {
+        // Rebuilding the same page (a setting that shows or hides others) must not jump back to its top.
+        double at = n == current && page.Content is ScrollViewer old ? old.VerticalOffset : 0;
         current = n;
         for (int i = 0; i < navItems.Count; i++) navItems[i].Selected = i == n;
         var p = pages[n];
-        page.Content = Scroll(p.title, p.subtitle, p.build());
+        var view = Scroll(p.title, p.subtitle, p.build());
+        page.Content = view;
+        if (at > 0) { view.UpdateLayout(); view.ScrollToVerticalOffset(at); }
     }
 
     /// <summary>Rebuilds the page on screen (a choice that changes which settings exist).</summary>
@@ -129,7 +133,7 @@ internal sealed class SettingsWindow : Window
     }
 
     /// <summary>Doca's mark on its accent (sidebar header and Sobre), same as the icon.</summary>
-    private static Border LogoTile(double size, double radius) => new()
+    internal static Border LogoTile(double size, double radius) => new()
     {
         Width = size, Height = size, CornerRadius = new CornerRadius(radius),
         Background = Look.AccentBrush,
@@ -141,7 +145,7 @@ internal sealed class SettingsWindow : Window
     };
 
     /// <summary>Colored icon tile, like the ones in macOS System Settings.</summary>
-    private static Border IconTile(string glyph, Color from, Color to, double size = 26) => new()
+    internal static Border IconTile(string glyph, Color from, Color to, double size = 26) => new()
     {
         Width = size, Height = size, CornerRadius = new CornerRadius(size * 0.27),
         Background = Frozen(new LinearGradientBrush(from, to, 90)),
@@ -216,44 +220,44 @@ internal sealed class SettingsWindow : Window
 
     #region Pages
 
+    // Each page shows only what most people change; the rest waits under "Opções avançadas" on the same page.
+    // Settings that only matter together with another one (corner radius, maximum size…) show up when it is on.
+
     private UIElement General() => Stack(
-        Section("Inicialização"),
         Card(
-            Toggle("Iniciar com o Windows", "Abre o Doca automaticamente quando você entra no Windows.",
+            Toggle("Iniciar com o Windows", "Abre o Doca quando você entra no Windows.",
                 () => Startup.Enabled, _ => Startup.Toggle()),
-            Toggle("Esconder a barra de tarefas do Windows", "A Dock e a barra de menu substituem a taskbar. Ela volta ao sair do Doca.",
-                () => cfg.HideTaskbar, v => { cfg.HideTaskbar = v; Changed(Apply.Taskbar); })),
-        Section("Atalhos de teclado"),
-        Card(
-            Toggle("Alternar entre janelas do mesmo app", "Como Cmd+` no Mac: troca entre as janelas do app em foco (ex.: duas janelas do Chrome). Com Shift, volta.",
-                () => cfg.WindowCycleHotkey, v => { cfg.WindowCycleHotkey = v; Changed(Apply.Hotkeys); }),
-            Row("Tecla do atalho", "A tecla à esquerda do 1, junto com:",
-                Choice(new[] { "Alt", "Ctrl" }, () => cfg.WindowCycleModifier, v => { cfg.WindowCycleModifier = v; Changed(Apply.Hotkeys); })),
-            Toggle("Spotlight com Alt+Espaço", "Busca rápida de apps, configurações e contas no centro da tela. A lupa da barra também abre.",
+            Toggle("Esconder a barra de tarefas do Windows", "Ela volta quando você sai do Doca.",
+                () => cfg.HideTaskbar, v => { cfg.HideTaskbar = v; Changed(Apply.Taskbar); }),
+            Toggle("Spotlight com Alt+Espaço", "Busca rápida de apps, configurações e contas.",
                 () => cfg.Spotlight, v => { cfg.Spotlight = v; Changed(Apply.Hotkeys); })),
-        Section("Tela"),
-        Card(
-            Toggle("Cantos arredondados na tela", "Arredonda os quatro cantos de cada monitor, como num Mac.",
-                () => cfg.ScreenCorners, v => { cfg.ScreenCorners = v; Changed(Apply.Screens); }),
-            SliderRow("Raio dos cantos", 4, 32, () => cfg.ScreenCornerRadius, v => { cfg.ScreenCornerRadius = Math.Round(v); Changed(Apply.Screens); }, v => $"{v:0} px")),
-        Section("Avançado"),
-        Card(
-            Row("Arquivo de configuração", DocaConfig.FilePath,
-                Btn("Abrir pasta", () => Shell.Open("explorer.exe", $"\"{DocaConfig.Dir}\""), ""))));
+        Advanced(() => new UIElement[]
+        {
+            Section("Atalhos de teclado"),
+            Card(
+                Toggle("Alternar entre janelas do mesmo app", "Como Cmd+` no Mac: troca entre as janelas do app em foco. Com Shift, volta.",
+                    () => cfg.WindowCycleHotkey, v => { cfg.WindowCycleHotkey = v; Changed(Apply.Hotkeys); Reload(); }),
+                cfg.WindowCycleHotkey ? Row("Tecla do atalho", "A tecla à esquerda do 1, junto com:",
+                    Choice(new[] { "Alt", "Ctrl" }, () => cfg.WindowCycleModifier, v => { cfg.WindowCycleModifier = v; Changed(Apply.Hotkeys); })) : null,
+                Toggle("Ctrl+Alt+M muta o microfone", "Muta todos os microfones de uma vez, em qualquer app. Um microfone vermelho fica na ilha enquanto estiver mudo.",
+                    () => cfg.IslandMicHotkey, v => { cfg.IslandMicHotkey = v; Changed(Apply.Hotkeys); })),
+            Section("Tela"),
+            Card(
+                Toggle("Cantos arredondados na tela", "Arredonda os quatro cantos de cada monitor, como num Mac.",
+                    () => cfg.ScreenCorners, v => { cfg.ScreenCorners = v; Changed(Apply.Screens); Reload(); }),
+                cfg.ScreenCorners ? SliderRow("Raio dos cantos", 4, 32, () => cfg.ScreenCornerRadius, v => { cfg.ScreenCornerRadius = Math.Round(v); Changed(Apply.Screens); }, v => $"{v:0} px") : null),
+            Section("Arquivos"),
+            Card(
+                Row("Arquivo de configuração", DocaConfig.FilePath,
+                    Btn("Abrir pasta", () => Shell.Open("explorer.exe", $"\"{DocaConfig.Dir}\""), "\uE838"))),
+        }));
 
     private UIElement DockPage() => Stack(
-        Section("Comportamento"),
         Card(
-            Toggle("Mostrar em todas as telas", "Uma Dock em cada monitor. Desligado: só na tela principal.",
-                () => cfg.DockAllScreens, v => { cfg.DockAllScreens = v; Changed(Apply.Screens); }),
-            Toggle("Ocultar automaticamente", "A Dock fica escondida e aparece ao encostar o mouse na borda de baixo.",
+            Toggle("Ocultar automaticamente", "A Dock aparece ao encostar o mouse na borda de baixo.",
                 () => cfg.AutoHideDock, v => { cfg.AutoHideDock = v; Changed(Apply.Dock); }),
-            Toggle("Mostrar em tela cheia ao apontar para baixo", "Num vídeo em tela cheia, deixar o ponteiro na borda de baixo mostra a Dock por cima, como no Mac.",
-                () => cfg.DockRevealInFullscreen, v => { cfg.DockRevealInFullscreen = v; Changed(Apply.Dock); }),
-            Toggle("Pré-visualização das janelas", "Ao parar o mouse sobre um app aberto, mostra miniaturas ao vivo das janelas dele.",
-                () => cfg.WindowPreviews, v => { cfg.WindowPreviews = v; Changed(Apply.Dock); })),
-        Section("Ícones e fundo"),
-        Card(
+            Toggle("Mostrar em todas as telas", "Desligado: só na tela principal.",
+                () => cfg.DockAllScreens, v => { cfg.DockAllScreens = v; Changed(Apply.Screens); }),
             SliderRow("Tamanho dos ícones", 32, 96, () => cfg.IconSize, v =>
             {
                 cfg.IconSize = v;
@@ -261,98 +265,183 @@ internal sealed class SettingsWindow : Window
                 Changed(Apply.Dock);
             }, v => $"{v:0} px"),
             Toggle("Ampliação", "Os ícones crescem quando o mouse passa por cima.",
-                () => cfg.Magnification, v => { cfg.Magnification = v; Changed(Apply.Dock); }),
-            SliderRow("Tamanho máximo na ampliação", 48, 160, () => cfg.MaxIconSize, v =>
-            {
-                cfg.MaxIconSize = Math.Max(v, cfg.IconSize);
-                Changed(Apply.Dock);
-            }, v => $"{v:0} px"),
-            SliderRow("Opacidade do fundo", 0.2, 1, () => cfg.DockOpacity, v => { cfg.DockOpacity = v; Changed(Apply.Dock); }, v => $"{v * 100:0}%")));
-
-    private UIElement MenuBarPage() => cfg.IslandOnly && cfg.DynamicIsland ? IslandPage() : BarPage();
-
-    /// <summary>Island or full bar; switching rebuilds this page (each mode has its own settings).</summary>
-    private Border ModeCard() => Card(
-        Row("O que fica no topo", "Só a ilha: uma pílula com o relógio que abre um painel com música, calendário, controles e bandeja. Barra completa: menus do app, ícones e relógio de ponta a ponta.",
-            Choice(new[] { "Só a ilha", "Barra completa" }, () => cfg.IslandOnly && cfg.DynamicIsland ? "Só a ilha" : "Barra completa",
-                v =>
+                () => cfg.Magnification, v => { cfg.Magnification = v; Changed(Apply.Dock); Reload(); })),
+        Advanced(() => new UIElement[]
+        {
+            Card(
+                cfg.Magnification ? SliderRow("Tamanho máximo na ampliação", 48, 160, () => cfg.MaxIconSize, v =>
                 {
-                    cfg.IslandOnly = v == "Só a ilha";
-                    if (cfg.IslandOnly) cfg.DynamicIsland = true;
-                    Changed(Apply.Screens);
-                    Reload();
-                })));
+                    cfg.MaxIconSize = Math.Max(v, cfg.IconSize);
+                    Changed(Apply.Dock);
+                }, v => $"{v:0} px") : null,
+                SliderRow("Opacidade do fundo", 0.2, 1, () => cfg.DockOpacity, v => { cfg.DockOpacity = v; Changed(Apply.Dock); }, v => $"{v * 100:0}%"),
+                Toggle("Pré-visualização das janelas", "Ao parar o mouse sobre um app aberto, mostra miniaturas ao vivo das janelas dele.",
+                    () => cfg.WindowPreviews, v => { cfg.WindowPreviews = v; Changed(Apply.Dock); }),
+                Toggle("Mostrar em tela cheia ao apontar para baixo", "Num vídeo em tela cheia, o ponteiro na borda de baixo mostra a Dock por cima.",
+                    () => cfg.DockRevealInFullscreen, v => { cfg.DockRevealInFullscreen = v; Changed(Apply.Dock); })),
+        }));
 
-    private UIElement IslandPage() => Stack(
-        Section("Modo"),
-        ModeCard(),
-        Section("Comportamento"),
+    /// <summary>No bar, the island alone at the top.</summary>
+    private bool Alone => cfg.IslandOnly && cfg.DynamicIsland;
+
+    /// <summary>Island or full bar; both have the same island, so its settings are on this page in either mode.</summary>
+    private UIElement TopPage() => Stack(
         Card(
-            Toggle("Abrir ao passar o mouse", "Desligado: clique na ilha para abrir o painel (ela não abre sem querer quando você vai até as abas do navegador). Ligado: basta parar o ponteiro sobre ela.",
-                () => cfg.IslandOpenOnHover, v => { cfg.IslandOpenOnHover = v; Changed(Apply.Screens); }),
-            Toggle("Reservar espaço no topo", "Janelas maximizadas começam logo abaixo da ilha, então nada fica escondido embaixo dela. Desligado: as janelas usam a tela inteira e a ilha fica por cima.",
-                () => cfg.IslandReserveTop, v => { cfg.IslandReserveTop = v; Changed(Apply.Screens); }),
-            Toggle("Sair do caminho", "Quando o mouse chega perto vindo de baixo (abas e links do navegador), a ilha vira um fio fino e os cliques passam para o que está embaixo. Para usar a ilha, encoste o mouse na borda de cima da tela.",
+            Row("O que fica no topo", "Só a ilha: uma pílula com o relógio. Barra completa: também os menus do app e os ícones da bandeja.",
+                TopChoice(cfg, () => { Changed(Apply.Screens); Reload(); })),
+            Alone
+                ? Row("Telas", "Uma ilha em cada monitor, só na principal, ou uma que segue o mouse.",
+                    Choice(new[] { "Todas", "Só a principal", "Seguir o mouse" },
+                        () => cfg.IslandFollowCursor ? "Seguir o mouse" : cfg.MenuBarAllScreens ? "Todas" : "Só a principal",
+                        v =>
+                        {
+                            cfg.IslandFollowCursor = v == "Seguir o mouse";
+                            if (!cfg.IslandFollowCursor) cfg.MenuBarAllScreens = v == "Todas";
+                            Changed(Apply.Screens);
+                        }))
+                : Toggle("Mostrar em todas as telas", "Desligado: só na tela principal.",
+                    () => cfg.MenuBarAllScreens, v => { cfg.MenuBarAllScreens = v; Changed(Apply.Screens); }),
+            Alone ? null : Row("Estilo da barra", null,
+                Choice(new[] { "Transparente", "Vidro", "Sólido" }, () => cfg.MenuBarStyle, v => { cfg.MenuBarStyle = v; Changed(Apply.Screens); Reload(); })),
+            Alone ? null : Toggle("Ícones da bandeja", "Apps em segundo plano (Discord, Steam…).",
+                () => cfg.ShowTrayIcons, v => { cfg.ShowTrayIcons = v; Changed(Apply.Screens); Reload(); })),
+        cfg.DynamicIsland ? Section("Ilha") : null,
+        Card(
+            cfg.DynamicIsland ? Toggle("Abrir ao passar o mouse", "Desligado: a ilha abre com um clique.",
+                () => cfg.IslandOpenOnHover, v => { cfg.IslandOpenOnHover = v; Changed(Apply.Screens); }) : null,
+            Toggle("Música tocando", "Capa e equalizador enquanto algo toca (Spotify, YouTube…).",
+                () => cfg.ShowNowPlaying, v => { cfg.ShowNowPlaying = v; Changed(Apply.Screens); }),
+            cfg.DynamicIsland ? Toggle("Notificações do Windows", "Aparecem na ilha por alguns segundos e ficam na aba Avisos. Para não ver o balão do Windows também, ligue o Não Incomodar.",
+                () => cfg.IslandNotifications, v => { cfg.IslandNotifications = v; Changed(Apply.Screens); }) : null),
+        Alone ? ThemeCard() : null,
+        Advanced(() => (Alone ? AloneAdvanced() : BarAdvanced()).Concat(cfg.DynamicIsland ? IslandAdvanced() : Array.Empty<UIElement>()).ToArray()));
+
+    /// <summary>Island or full bar (also asked on the welcome screen).</summary>
+    internal static ComboBox TopChoice(DocaConfig cfg, Action changed) =>
+        Choice(new[] { "Só a ilha", "Barra completa" }, () => cfg.IslandOnly && cfg.DynamicIsland ? "Só a ilha" : "Barra completa", v =>
+        {
+            cfg.IslandOnly = v == "Só a ilha";
+            if (cfg.IslandOnly) cfg.DynamicIsland = true;
+            changed();
+        });
+
+    /// <summary>What only makes sense for an island over other apps' windows (the bar reserves its own strip).</summary>
+    private UIElement[] AloneAdvanced() => new UIElement[]
+    {
+        Section("Posição da ilha"),
+        Card(
+            Toggle("Reservar espaço no topo", "Janelas maximizadas começam abaixo da ilha. Desligado: usam a tela inteira e a ilha fica por cima.",
+                () => cfg.IslandReserveTop, v => { cfg.IslandReserveTop = v; Changed(Apply.Screens); Reload(); }),
+            cfg.IslandReserveTop ? null : Toggle("Sair do caminho", "A ilha some quando o mouse chega nela vindo de baixo, e os cliques passam para a janela. Encoste na borda de cima para ela voltar.",
                 () => cfg.IslandYield, v => { cfg.IslandYield = v; Changed(Apply.Screens); }),
-            Toggle("Encaixar no vão", "A ilha desliza para um espaço vazio no topo da janela em uso (a sobra da barra de endereço depois da URL, o vão depois das abas) e sai da frente enquanto você digita embaixo dela.",
+            cfg.IslandReserveTop ? null : Toggle("Encaixar no vão", "A ilha desliza para um espaço vazio no topo da janela em uso e sai da frente enquanto você digita embaixo dela.",
                 () => cfg.IslandFitGap, v => { cfg.IslandFitGap = v; Changed(Apply.Screens); }),
-            Row("Telas", "Uma ilha em cada monitor, só na principal, ou uma só que vai para a tela onde está o mouse.",
-                Choice(new[] { "Todas", "Só a principal", "Seguir o mouse" },
-                    () => cfg.IslandFollowCursor ? "Seguir o mouse" : cfg.MenuBarAllScreens ? "Todas" : "Só a principal",
-                    v =>
-                    {
-                        cfg.IslandFollowCursor = v == "Seguir o mouse";
-                        if (!cfg.IslandFollowCursor) cfg.MenuBarAllScreens = v == "Todas";
-                        Changed(Apply.Screens);
-                    }))),
-        Section("Tema e cores"),
-        ThemeCard(),
-        Section("Forma e tamanho"),
-        Card(
-            Row("Formato", "Entalhe: preso à borda de cima, como a câmera de um notebook. Ilha: flutuando um pouco abaixo da borda, arredondada em volta.",
+            Row("Formato", "Entalhe: preso à borda de cima. Ilha flutuante: um pouco abaixo dela, arredondada em volta.",
                 Choice(new[] { "Entalhe", "Ilha flutuante" }, () => cfg.IslandShape == "Ilha" ? "Ilha flutuante" : "Entalhe",
-                    v => { cfg.IslandShape = v == "Ilha flutuante" ? "Ilha" : "Entalhe"; Changed(Apply.Screens); })),
-            SliderRow("Distância do topo (ilha flutuante)", 2, 30, () => cfg.IslandGap, v => { cfg.IslandGap = Math.Round(v); Changed(Apply.Screens); }, v => $"{v:0} px"),
+                    v => { cfg.IslandShape = v == "Ilha flutuante" ? "Ilha" : "Entalhe"; Changed(Apply.Screens); Reload(); })),
+            cfg.IslandShape == "Ilha" ? SliderRow("Distância do topo", 2, 30, () => cfg.IslandGap, v => { cfg.IslandGap = Math.Round(v); Changed(Apply.Screens); }, v => $"{v:0} px") : null),
+    };
+
+    private UIElement[] BarAdvanced() => new UIElement?[]
+    {
+        Section("Barra"),
+        Card(
+            SliderRow("Altura", 22, 40, () => cfg.MenuBarHeight, v => { cfg.MenuBarHeight = Math.Round(v); Changed(Apply.Screens); }, v => $"{v:0} px"),
+            cfg.MenuBarStyle == "Sólido" ? SliderRow("Opacidade", 0.1, 1, () => cfg.MenuBarOpacity, v => { cfg.MenuBarOpacity = v; Changed(Apply.Screens); }, v => $"{v * 100:0}%") : null,
+            Toggle("Barra flutuante", "Afastada da borda da tela, com cantos arredondados.",
+                () => cfg.MenuBarFloating, v => { cfg.MenuBarFloating = v; Changed(Apply.Screens); }),
+            Toggle("Menus do app", "Os menus do app em foco (Arquivo, Editar…). Apps sem menu ganham um padrão, com os atalhos universais.",
+                () => cfg.AppMenus, v => { cfg.AppMenus = v; Changed(Apply.Screens); }),
+            Toggle("Mostrar em tela cheia ao apontar para o topo", "Num vídeo em tela cheia, o ponteiro no alto da tela mostra a barra por cima.",
+                () => cfg.MenuBarRevealInFullscreen, v => { cfg.MenuBarRevealInFullscreen = v; Changed(Apply.Screens); }),
+            Toggle("Ilha dinâmica", "A pílula no centro da barra, com o relógio e o painel. Desligada: relógio comum à direita.",
+                () => cfg.DynamicIsland, v => { cfg.DynamicIsland = v; Changed(Apply.Screens); Reload(); }),
+            // With the island on, it is the clock.
+            cfg.DynamicIsland ? null : Toggle("Data no relógio", "Ex.: Qui 29 Out 21:35",
+                () => cfg.ClockShowDate, v => { cfg.ClockShowDate = v; Changed(Apply.Screens); }),
+            cfg.DynamicIsland ? null : Toggle("Segundos no relógio", null,
+                () => cfg.ClockShowSeconds, v => { cfg.ClockShowSeconds = v; Changed(Apply.Screens); })),
+        Section("Ícones à direita"),
+        Card(
+            Toggle("Wi-Fi", null, () => cfg.ShowWifi, v => { cfg.ShowWifi = v; Changed(Apply.Screens); }),
+            Toggle("Bluetooth", null, () => cfg.ShowBluetooth, v => { cfg.ShowBluetooth = v; Changed(Apply.Screens); }),
+            Toggle("Som", "Role sobre o ícone para mudar o volume; botão direito silencia.",
+                () => cfg.ShowVolume, v => { cfg.ShowVolume = v; Changed(Apply.Screens); })),
+        cfg.ShowTrayIcons ? Section("Bandeja do sistema") : null,
+        cfg.ShowTrayIcons ? Card(
+            Mono("Em branco, como no Mac. Avisos em vermelho continuam coloridos."),
+            Row("Ordem dos ícones", "Arraste os ícones na barra para reordenar, ou até ⌄ para recolher.",
+                Btn("Restaurar", () => { cfg.TrayOrder.Clear(); cfg.TrayCollapsed.Clear(); Changed(Apply.Screens); Reload(); }, "\uE7A7"))) : null,
+        cfg.ShowTrayIcons ? TrayIconsCard() : null,
+    }.OfType<UIElement>().ToArray();
+
+    private Grid Mono(string description) => Toggle("Ícones da bandeja em uma cor só", description,
+        () => cfg.TrayIconsMonochrome, v => { cfg.TrayIconsMonochrome = v; Changed(Apply.Screens); });
+
+    /// <summary>The island itself, the same in both modes.</summary>
+    private UIElement[] IslandAdvanced() => new UIElement[]
+    {
+        Section("Aparência da ilha"),
+        Card(
+            Row("Com a ilha fechada", "O que aparece no centro dela.",
+                Choice(new[] { "Hora", "Data e hora", "Hora e CPU" }, () => cfg.IslandRestFace, v => { cfg.IslandRestFace = v; Changed(Apply.Screens); })),
+            Toggle("Segundos no relógio", null,
+                () => cfg.ClockShowSeconds, v => { cfg.ClockShowSeconds = v; Changed(Apply.Screens); }),
+            Toggle("Cor da música na ilha", "A cor da capa do álbum aparece suavemente enquanto algo toca.",
+                () => cfg.IslandMusicTint, v => { cfg.IslandMusicTint = v; Changed(Apply.Screens); }),
             Row("Tamanho", "Da ilha fechada.",
                 Choice(new[] { "Pequena", "Média", "Grande" }, () => cfg.IslandSize, v => { cfg.IslandSize = v; Changed(Apply.Screens); })),
-            SliderRow("Cantos do painel", 16, 56, () => cfg.IslandCorner, v => { cfg.IslandCorner = Math.Round(v); Changed(Apply.Screens); }, v => $"{v:0} px")),
-        Section("Ilha fechada"),
+            SliderRow("Cantos do painel", 16, 56, () => cfg.IslandCorner, v => { cfg.IslandCorner = Math.Round(v); Changed(Apply.Screens); }, v => $"{v:0} px"),
+            Toggle("Esconder de prints e gravações", "A ilha não aparece em capturas de tela nem transmissões (OBS, Discord).",
+                () => cfg.IslandHideFromCapture, v => { cfg.IslandHideFromCapture = v; Changed(Apply.Screens); })),
+        Section("Avisos da ilha"),
         Card(
-            Row("Com a ilha fechada", "O que aparece no centro da ilha.",
-                Choice(new[] { "Hora", "Data e hora", "Hora e CPU" }, () => cfg.IslandRestFace, v => { cfg.IslandRestFace = v; Changed(Apply.Screens); })),
-            Toggle("Mostrar os segundos", "No relógio da ilha. A data completa aparece ao parar o ponteiro sobre ela.",
-                () => cfg.ClockShowSeconds, v => { cfg.ClockShowSeconds = v; Changed(Apply.Screens); }),
-            Toggle("Música tocando", "Capa e equalizador na ilha enquanto algo toca (Spotify, YouTube…), e o aviso de nova faixa.",
-                () => cfg.ShowNowPlaying, v => { cfg.ShowNowPlaying = v; Changed(Apply.Screens); }),
-            Toggle("Cor da música na ilha", "Enquanto algo toca, a cor da capa do álbum aparece suavemente na parte de baixo da ilha.",
-                () => cfg.IslandMusicTint, v => { cfg.IslandMusicTint = v; Changed(Apply.Screens); })),
-        Section("Painel"),
+            Toggle("Volume só na ilha", "As teclas de volume não mostram mais o aviso do Windows (exceto com uma janela de administrador em foco).",
+                () => cfg.IslandVolumeKeys, v => { cfg.IslandVolumeKeys = v; cfg.Save(); }),
+            Toggle("Câmera e microfone em uso", "Um ponto verde (câmera) ou laranja (microfone) enquanto algum app usa.",
+                () => cfg.IslandPrivacy, v => { cfg.IslandPrivacy = v; Changed(Apply.Screens); }),
+            Toggle("Downloads do navegador", "O progresso aparece na ilha; ao terminar, clique no aviso para ver o arquivo.",
+                () => cfg.IslandDownloads, v => { cfg.IslandDownloads = v; Changed(Apply.Screens); }),
+            Toggle("Bateria do mouse e do headset", "Mouse Rapoo e headset MCHOSE V9 PRO sem fio (2.4 GHz): nível no Início e aviso quando está baixa.",
+                () => cfg.IslandPeripherals, v => { cfg.IslandPeripherals = v; Changed(Apply.Screens); }),
+            Toggle("Claude Code na ilha", "Avisa quando o Claude precisa de você ou termina uma tarefa longa.",
+                () => cfg.IslandAgents, v => { cfg.IslandAgents = v; Changed(Apply.Screens); }),
+            Toggle("Histórico do que você copia", "Aba Copiados. Fica só na memória (os textos fixados são salvos); senhas de gerenciadores não entram.",
+                () => cfg.IslandClipboard, v => { cfg.IslandClipboard = v; if (!v) ClipboardHistory.Clear(); Changed(Apply.Screens); })),
+        Section("Painel da ilha"),
         TabsCard(),
         Card(WidgetToggles()),
-        Card(
-            Toggle("Ícones da bandeja monocromáticos", "Na aba Bandeja do painel. Avisos em vermelho (mensagens não lidas) continuam coloridos.",
-                () => cfg.TrayIconsMonochrome, v => { cfg.TrayIconsMonochrome = v; Changed(Apply.Screens); })),
-        Section("Avisos e recursos"),
-        Card(
-            Toggle("Notificações do Windows", "Mensagens e avisos dos apps aparecem na ilha por alguns segundos (clique para abrir o app) e ficam na aba Notificações. Se os balões do Windows também aparecem, ligue o Não Incomodar do Windows: a ilha continua mostrando.",
-                () => cfg.IslandNotifications, v => { cfg.IslandNotifications = v; Changed(Apply.Screens); }),
-            Toggle("Histórico do que você copia", "Aba Copiados: textos, imagens e arquivos copiados, para copiar de novo. Fica só na memória (os textos fixados são salvos). Senhas copiadas de gerenciadores de senha não entram.",
-                () => cfg.IslandClipboard, v => { cfg.IslandClipboard = v; if (!v) ClipboardHistory.Clear(); Changed(Apply.Screens); }),
-            Toggle("Câmera e microfone em uso", "Um ponto verde (câmera) ou laranja (microfone) na ilha enquanto algum app usa, e o nome do app quando começa.",
-                () => cfg.IslandPrivacy, v => { cfg.IslandPrivacy = v; Changed(Apply.Screens); }),
-            Toggle("Downloads do navegador", "O tamanho baixado aparece na ilha; ao terminar, clique no aviso para ver o arquivo na pasta.",
-                () => cfg.IslandDownloads, v => { cfg.IslandDownloads = v; Changed(Apply.Screens); }),
-            Toggle("Bateria do mouse e do headset", "Mouse Rapoo e headset MCHOSE V9 PRO sem fio (2.4 GHz): cartão Baterias no Início, aviso ao começar a carregar e abaixo de 20%, 10% e 5%, e a porcentagem na ilha quando estiver baixa.",
-                () => cfg.IslandPeripherals, v => { cfg.IslandPeripherals = v; Changed(Apply.Screens); }),
-            Toggle("Ctrl+Alt+M muta o microfone", "Muta todos os microfones de uma vez (vale para qualquer app: Discord, jogo, chamada). Um microfone vermelho fica na ilha enquanto estiver mudo.",
-                () => cfg.IslandMicHotkey, v => { cfg.IslandMicHotkey = v; Changed(Apply.Hotkeys); }),
-            Toggle("Volume só na ilha", "As teclas de volume do teclado mostram o volume só na ilha, sem o aviso do Windows. Com uma janela de administrador em foco (ex.: cmd como admin) o Windows ainda mostra o dele.",
-                () => cfg.IslandVolumeKeys, v => { cfg.IslandVolumeKeys = v; cfg.Save(); }),
-            Toggle("Claude Code na ilha", "Mostra quando o Claude está trabalhando e avisa quando ele precisa de você ou termina uma tarefa longa. Usa os hooks do Claude Code (Doca.exe --claude).",
-                () => cfg.IslandAgents, v => { cfg.IslandAgents = v; Changed(Apply.Screens); }),
-            Toggle("Esconder de prints e gravações", "A ilha não aparece em capturas de tela, gravações nem transmissões (OBS, Discord).",
-                () => cfg.IslandHideFromCapture, v => { cfg.IslandHideFromCapture = v; Changed(Apply.Screens); })),
-        Hint("Clique na ilha para abrir o painel; troque de aba clicando ou com a rodinha. Arraste arquivos até a ilha para guardá-los na aba Arquivos e arraste-os de lá quando for usar. Botão direito na ilha (ou ⋯ no painel): menu do sistema; ⏻ no painel: desligar, reiniciar e suspender. A ilha também avisa volume, brilho, nova música, fones Bluetooth (com a bateria), Caps Lock, downloads e o fim do timer."));
+        // In bar mode the same switch is with the bar's tray icons.
+        Alone || !cfg.ShowTrayIcons ? Card(Mono("Na aba Bandeja do painel. Avisos em vermelho continuam coloridos.")) : new StackPanel(),
+        Hint("Clique na ilha para abrir o painel e use a rodinha para trocar de aba. Arraste arquivos até ela para guardá-los. Botão direito: menu do sistema."),
+    };
+
+    /// <summary>Pages whose advanced part is open (while the app runs).</summary>
+    private static readonly HashSet<int> expanded = new();
+
+    /// <summary>The page's less used settings, behind one row; built only when opened.</summary>
+    private UIElement Advanced(Func<UIElement[]> build)
+    {
+        int n = current;
+        var body = new StackPanel();
+        var arrow = new TextBlock { FontFamily = new FontFamily(IconFont), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 10, 0) };
+        var label = new TextBlock { Text = "Opções avançadas", FontSize = Look.Body, VerticalAlignment = VerticalAlignment.Center };
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(arrow);
+        row.Children.Add(label);
+        var head = new Button { Content = row, Padding = new Thickness(12, 7, 14, 8), Margin = new Thickness(0, 10, 0, 2), HorizontalAlignment = HorizontalAlignment.Left };
+        void Fill()
+        {
+            bool on = expanded.Contains(n);
+            arrow.Text = on ? "\uE70D" : "\uE76C";
+            AutomationProperties.SetName(head, on ? "Esconder opções avançadas" : "Mostrar opções avançadas");
+            body.Children.Clear();
+            if (on) foreach (var e in build()) body.Children.Add(e);
+        }
+        head.Click += (_, _) => { if (!expanded.Remove(n)) expanded.Add(n); Fill(); };
+        Fill();
+        return Stack(head, body);
+    }
 
     private static readonly Dictionary<string, string> AccentColors = new()
     {
@@ -470,7 +559,7 @@ internal sealed class SettingsWindow : Window
                     Save(visible);
                 };
                 controls.Children.Add(sw);
-                var row = Row(tab, null, controls);
+                var row = Row(tab == "Notificações" ? "Avisos" : tab, null, controls); // as named in the panel
                 row.Margin = new Thickness(0, 6, 0, 6);
                 row.Opacity = on ? 1 : 0.55;
                 list.Children.Add(Separator());
@@ -522,53 +611,6 @@ internal sealed class SettingsWindow : Window
             }));
         return rows.ToArray();
     }
-
-    private UIElement BarPage() => Stack(
-        Section("Modo"),
-        ModeCard(),
-        Section("Barra"),
-        Card(
-            Toggle("Mostrar em todas as telas", "Uma barra em cada monitor. Desligado: só na tela principal.",
-                () => cfg.MenuBarAllScreens, v => { cfg.MenuBarAllScreens = v; Changed(Apply.Screens); }),
-            SliderRow("Altura", 22, 40, () => cfg.MenuBarHeight, v => { cfg.MenuBarHeight = Math.Round(v); Changed(Apply.Screens); }, v => $"{v:0} px"),
-            Row("Estilo", "Transparente não tem faixa (só a ilha é sólida, como no iPhone); Vidro deixa a cor do papel de parede passar; Sólido é escuro.",
-                Choice(new[] { "Transparente", "Vidro", "Sólido" }, () => cfg.MenuBarStyle, v => { cfg.MenuBarStyle = v; Changed(Apply.Screens); })),
-            SliderRow("Opacidade (Sólido)", 0.1, 1, () => cfg.MenuBarOpacity, v => { cfg.MenuBarOpacity = v; Changed(Apply.Screens); }, v => $"{v * 100:0}%"),
-            Toggle("Barra flutuante", "Afastada da borda da tela, com cantos arredondados.",
-                () => cfg.MenuBarFloating, v => { cfg.MenuBarFloating = v; Changed(Apply.Screens); }),
-            Toggle("Mostrar em tela cheia ao apontar para o topo", "Num vídeo em tela cheia, deixar o ponteiro no alto da tela mostra a barra por cima, como no Mac.",
-                () => cfg.MenuBarRevealInFullscreen, v => { cfg.MenuBarRevealInFullscreen = v; Changed(Apply.Screens); }),
-            Toggle("Menus do app", "Mostra os menus do app em foco (Arquivo, Editar…). Apps sem menu ganham menus padrão com os atalhos universais.",
-                () => cfg.AppMenus, v => { cfg.AppMenus = v; Changed(Apply.Screens); })),
-        Section("Bandeja do sistema"),
-        Card(
-            Toggle("Ícones da bandeja", "Ícones dos apps em segundo plano (Discord, Steam…), inclusive os que o Windows esconde.",
-                () => cfg.ShowTrayIcons, v => { cfg.ShowTrayIcons = v; Changed(Apply.Screens); }),
-            Toggle("Ícones da bandeja monocromáticos", "Desenha os ícones em branco, como no Mac. Avisos em vermelho (mensagens não lidas) continuam coloridos.",
-                () => cfg.TrayIconsMonochrome, v => { cfg.TrayIconsMonochrome = v; Changed(Apply.Screens); }),
-            Row("Ordem dos ícones da bandeja", "Arraste os ícones na barra para reordenar, ou até ⌄ para recolher.",
-                Btn("Restaurar", () => { cfg.TrayOrder.Clear(); cfg.TrayCollapsed.Clear(); Changed(Apply.Screens); }, ""))),
-        TrayIconsCard(),
-        Section("Ícones de status"),
-        Card(
-            Toggle("Wi-Fi na barra", "Sinal e rede atual. Também fica na Central de Controle.",
-                () => cfg.ShowWifi, v => { cfg.ShowWifi = v; Changed(Apply.Screens); }),
-            Toggle("Bluetooth na barra", "Também fica na Central de Controle.",
-                () => cfg.ShowBluetooth, v => { cfg.ShowBluetooth = v; Changed(Apply.Screens); }),
-            Toggle("Som na barra", "Role sobre o ícone para mudar o volume; botão direito silencia. Também fica na Central de Controle.",
-                () => cfg.ShowVolume, v => { cfg.ShowVolume = v; Changed(Apply.Screens); })),
-        Section("Ilha e música"),
-        Card(
-            Toggle("Ilha dinâmica", "Pílula no centro da barra, como no iPhone: mostra a música e aparece por um instante ao mudar volume ou brilho e ao conectar fones Bluetooth. Passe o mouse para os controles.",
-                () => cfg.DynamicIsland, v => { cfg.DynamicIsland = v; Changed(Apply.Screens); }),
-            Toggle("Música tocando", "Mostra o que está tocando (Spotify, YouTube…): na ilha ou, sem ela, à direita da barra.",
-                () => cfg.ShowNowPlaying, v => { cfg.ShowNowPlaying = v; Changed(Apply.Screens); })),
-        Section("Relógio"),
-        Card(
-            Toggle("Mostrar a data no relógio", "Ex.: Qui 29 Out 21:35",
-                () => cfg.ClockShowDate, v => { cfg.ClockShowDate = v; Changed(Apply.Screens); }),
-            Toggle("Mostrar os segundos", null,
-                () => cfg.ClockShowSeconds, v => { cfg.ClockShowSeconds = v; Changed(Apply.Screens); })));
 
     /// <summary>Every running tray icon with "show in the bar" (off = behind ⌄).</summary>
     private UIElement TrayIconsCard()
@@ -697,6 +739,7 @@ internal sealed class SettingsWindow : Window
                 Row("Bandeja do sistema", "ManagedShell (MIT) · github.com/cairoshell/ManagedShell", null)),
             Section("Controle"),
             Card(
+                Row("Boas-vindas", "A tela da primeira abertura: onde fica cada coisa.", Btn("Rever", () => WelcomeWindow.ShowSingle(cfg), "\uE8BD")),
                 Row("Reiniciar o Doca", "Recarrega tudo do zero.", Btn("Reiniciar", App.Restart, "")),
                 Row("Sair do Doca", "Restaura a barra de tarefas do Windows.", Btn("Sair", () => Application.Current.Shutdown(), ""))));
     }
@@ -711,20 +754,21 @@ internal sealed class SettingsWindow : Window
         App.ApplySettings(what);
     }
 
-    private static UIElement Scroll(string title, string subtitle, UIElement body)
+    private static ScrollViewer Scroll(string title, string subtitle, UIElement body)
     {
         // Stretch (not Left): pages whose cards have short rows (Sobre, Apps fixados) still fill the width.
         var s = new StackPanel { Margin = new Thickness(36, 26, 36, 32), MaxWidth = 780 };
         s.Children.Add(new TextBlock { Text = title, FontSize = Look.Display, FontWeight = FontWeights.SemiBold });
-        s.Children.Add(new TextBlock { Text = subtitle, FontSize = Look.Body, Opacity = 0.6, Margin = new Thickness(0, 4, 0, 6), TextWrapping = TextWrapping.Wrap });
+        s.Children.Add(new TextBlock { Text = subtitle, FontSize = Look.Body, Opacity = 0.6, Margin = new Thickness(0, 4, 0, 16), TextWrapping = TextWrapping.Wrap });
         s.Children.Add(body);
         return new ScrollViewer { Content = s, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 
-    private static StackPanel Stack(params UIElement[] children)
+    // Nulls are settings that don't apply right now.
+    private static StackPanel Stack(params UIElement?[] children)
     {
         var s = new StackPanel();
-        foreach (var c in children) s.Children.Add(c);
+        foreach (var c in children.OfType<UIElement>()) s.Children.Add(c);
         return s;
     }
 
@@ -736,9 +780,10 @@ internal sealed class SettingsWindow : Window
 
     private static Border Separator() => new() { Height = 1, Background = White(0x14), Margin = new Thickness(0) };
 
-    private static Border Card(params UIElement[] rows)
+    internal static Border Card(params UIElement?[] all)
     {
         var s = new StackPanel();
+        var rows = all.OfType<UIElement>().ToArray();
         for (int i = 0; i < rows.Length; i++)
         {
             if (i > 0) s.Children.Add(Separator());
@@ -775,7 +820,7 @@ internal sealed class SettingsWindow : Window
         };
     }
 
-    private static StackPanel RowText(string title, string? description)
+    internal static StackPanel RowText(string title, string? description)
     {
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 20, 0) };
         text.Children.Add(new TextBlock { Text = title, FontSize = Look.Body });
@@ -784,7 +829,7 @@ internal sealed class SettingsWindow : Window
         return text;
     }
 
-    private static Grid Row(string title, string? description, UIElement? control)
+    internal static Grid Row(string title, string? description, UIElement? control)
     {
         var g = new Grid { Margin = new Thickness(0, 13, 0, 13), MinHeight = 32 };
         g.ColumnDefinitions.Add(new ColumnDefinition());
@@ -818,7 +863,7 @@ internal sealed class SettingsWindow : Window
     }
 
     /// <summary>A switch row; clicking anywhere on the row flips it, as in Windows and macOS settings.</summary>
-    private static Grid Toggle(string title, string? description, Func<bool> get, Action<bool> set)
+    internal static Grid Toggle(string title, string? description, Func<bool> get, Action<bool> set)
     {
         var sw = new Switch(get());
         System.Windows.Automation.AutomationProperties.SetName(sw, title);
@@ -847,7 +892,7 @@ internal sealed class SettingsWindow : Window
         return Row(title, null, panel);
     }
 
-    private static ComboBox Choice(string[] options, Func<string> get, Action<string> set)
+    internal static ComboBox Choice(string[] options, Func<string> get, Action<string> set)
     {
         var box = new ComboBox { MinWidth = 160, ItemsSource = options, SelectedItem = options.Contains(get()) ? get() : options[0] };
         box.SelectionChanged += (_, _) => { if (box.SelectedItem is string s) set(s); };

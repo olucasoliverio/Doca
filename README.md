@@ -29,7 +29,7 @@ dotnet build -c Release
 .\bin\Release\net10.0-windows\Doca.exe --preview   # não mexe na taskbar
 ```
 
-Linha de comando: `--quit` fecha a instância aberta (restaurando tudo), `--settings` abre as Preferências, `--spotlight` abre o Spotlight, `--preview` testa sem esconder a taskbar.
+Linha de comando: `--quit` fecha a instância aberta (restaurando tudo), `--settings` abre as Preferências, `--spotlight` abre o Spotlight, `--welcome` mostra a tela de boas-vindas, `--preview` testa sem esconder a taskbar.
 
 Testes automáticos (configuração, vigia, contas do Spotlight, Jump Lists), sem fechar o Doca em uso:
 
@@ -74,6 +74,7 @@ As preferências (`config.json`) são gravadas sem nunca deixar o arquivo pela m
 | `Island.cs` | Ilha dinâmica: entalhe no topo (relógio, música, avisos de volume, brilho, fones, Caps Lock) e o painel com abas |
 | `IslandWidgets.cs` | Aba Início da ilha: música em cima e os outros cartões em pares (só os que têm algo a mostrar), e o monitor de CPU/GPU/memória/rede |
 | `Peripherals.cs` | Bateria do mouse Rapoo e do headset MCHOSE V9 PRO (receptores 2.4 GHz, protocolos HID dos fabricantes) |
+| `WelcomeWindow.cs` | Tela da primeira abertura: onde fica cada coisa e as quatro escolhas principais |
 | `Look.cs` | Regras visuais do Doca inteiro: cor de destaque, vermelho, tamanhos de letra, cantos e o símbolo |
 | `Themes.cs` | Temas da ilha (escuros e claros) e a barra de progresso com o símbolo do tema |
 | `IslandMore.cs` | Mudo do microfone (Ctrl+Alt+M), Claude Code na ilha (`Doca.exe --claude`/`--notify` por pipe), atalhos rápidos (recorte, seletor de cor, modo de energia) |
