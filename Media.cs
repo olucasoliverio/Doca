@@ -155,6 +155,8 @@ internal static class NowPlaying
         try
         {
             var info = session.GetPlaybackInfo();
+            // Null for a moment while the player is closing or changing tracks.
+            if (info?.Controls == null) return;
             bool playing = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
             bool prev = info.Controls.IsPreviousEnabled, next = info.Controls.IsNextEnabled;
             if (playing == Playing && prev == CanPrevious && next == CanNext) return;

@@ -31,6 +31,12 @@ dotnet build -c Release
 
 Linha de comando: `--quit` fecha a instância aberta (restaurando tudo), `--settings` abre as Preferências, `--spotlight` abre o Spotlight, `--preview` testa sem esconder a taskbar.
 
+Testes automáticos (configuração, vigia, contas do Spotlight, Jump Lists), sem fechar o Doca em uso:
+
+```powershell
+dotnet test tests -c Release -o "$env:TEMP\doca-tests"
+```
+
 Antes de publicar uma mudança grande, passe pela [lista de testes](TESTES.md).
 
 ## Recursos
@@ -52,7 +58,11 @@ O Doca inicia um processo vigia (`Doca.exe --watchdog <pid>`, sem interface). Se
 | Travamento | libera o espaço das barras, restaura a taskbar e reabre o Doca (até 3 vezes em 2 minutos) |
 | "Finalizar tarefa" no Gerenciador | libera o espaço e restaura a taskbar, sem reabrir |
 
+Desligar o PC ou sair da sessão não conta como travamento.
+
 Ocorrências ficam em `%APPDATA%\Doca\log.txt`.
+
+As preferências (`config.json`) são gravadas sem nunca deixar o arquivo pela metade, e a gravação anterior fica em `config.json.bak`. Se o arquivo se estragar, o Doca usa a cópia e guarda o estragado em `config.json.danificado`. Para voltar ao padrão de fábrica, feche o Doca e apague `config.json` **e** `config.json.bak`.
 
 ## Arquitetura
 
@@ -77,4 +87,5 @@ Ocorrências ficam em `%APPDATA%\Doca\log.txt`.
 | `Tray.cs` | Bandeja do sistema (ManagedShell) e badges |
 | `Preview.cs`, `Corners.cs`, `Hotkeys.cs` | Miniaturas DWM, cantos arredondados, Alt+` |
 | `Audio.cs`, `Wlan.cs`, `Bluetooth.cs` | Core Audio, Wi-Fi nativo, rádios e dispositivos Bluetooth |
+| `SafeFile.cs` | Gravação segura das preferências, com cópia de reserva |
 | `AppBar.cs`, `Watchdog.cs`, `Program.cs` | Reserva de espaço, taskbar, recuperação |

@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 
 namespace Doca;
 
@@ -49,6 +48,7 @@ internal static class Watchdog
 
     [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(IntPtr h, uint ms);
     [DllImport("kernel32.dll")] private static extern bool GetExitCodeProcess(IntPtr h, out uint code);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
 
     public static int Run(int pid)
     {
@@ -69,12 +69,28 @@ internal static class Watchdog
         int code = GetExitCodeProcess(parent, out uint c) ? unchecked((int)c) : -1;
         Native.CloseHandle(parent);
         Repair();
-        // Task Manager's "End task" exits with 1: the user wanted it closed, so don't bring it back.
-        bool crashed = code != 1;
-        App.Log(new Exception($"Doca terminou inesperadamente (código {code}). Barra de tarefas restaurada{(crashed ? "" : "; não será reaberto")}."));
-        if (crashed && AllowRestart()) Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false });
+        var end = Judge(code, GetSystemMetrics(SM_SHUTTINGDOWN) != 0);
+        if (end == End.Session) return 0;
+        App.Log(new Exception($"Doca terminou inesperadamente (código {code}). Barra de tarefas restaurada{(end == End.Crash ? "" : "; não será reaberto")}."));
+        if (end == End.Crash && AllowRestart()) Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false });
         return 0;
     }
+
+    private const int SM_SHUTTINGDOWN = 0x2000;
+    /// <summary>DBG_TERMINATE_PROCESS: the exit code of what Windows itself ends at sign-out and shutdown.</summary>
+    private const int EndedByWindows = 0x40010004;
+
+    internal enum End { Crash, Killed, Session }
+
+    /// <summary>
+    /// Why Doca ended without a clean exit. Turning the PC off is not a crash: it was logged as one almost
+    /// every night, which hid the real ones, and Doca was started again in a session that was going away.
+    /// </summary>
+    internal static End Judge(int code, bool shuttingDown) =>
+        code == EndedByWindows || shuttingDown ? End.Session
+        // Task Manager's "End task" exits with 1: the user wanted it closed, so don't bring it back.
+        : code == 1 ? End.Killed
+        : End.Crash;
 
     private static void Repair()
     {
@@ -97,8 +113,7 @@ internal static class Watchdog
         // Bring the Windows taskbar back exactly as it was before Doca hid it.
         try
         {
-            if (!File.Exists(DocaConfig.FilePath)) return;
-            var cfg = JsonSerializer.Deserialize<DocaConfig>(File.ReadAllText(DocaConfig.FilePath));
+            var cfg = DocaConfig.Read();
             if (cfg?.TaskbarAutoHideBefore != null) Taskbar.ForceRestore(cfg);
         }
         catch { }

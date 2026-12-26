@@ -23,7 +23,7 @@
     <!-- A shell runs all day: favor a small footprint over GC throughput. -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <ServerGarbageCollection>false</ServerGarbageCollection>
-    <Version>0.2.0</Version>
+    <Version>0.2.2</Version>
     <!-- WFO0003: WinForms analyzer about DPI settings in app.manifest; this is a WPF app, the manifest is right. -->
     <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
   </PropertyGroup>
@@ -37,6 +37,12 @@
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The tests are a project of their own; without this their files would be compiled into Doca too. -->
+    <Compile Remove="tests\**" />
+    <InternalsVisibleTo Include="Doca.Tests" />
   </ItemGroup>
 
   <ItemGroup>

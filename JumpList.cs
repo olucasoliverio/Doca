@@ -112,7 +112,7 @@ internal static class JumpLists
     /// <summary>True if Windows keeps any Jump List data for this AppID.</summary>
     public static bool Exists(string appId) => File.Exists(CustomFile(appId)) || File.Exists(AutomaticFile(appId));
 
-    private static string Hash(string appId)
+    internal static string Hash(string appId)
     {
         // CRC-64 (reflected, polynomial 0x92C64265D32139A4, initial value all ones, no final xor)
         // of the upper-cased AppID in UTF-16; checked against the files on a real machine.

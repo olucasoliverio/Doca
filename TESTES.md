@@ -51,4 +51,5 @@ Marque `[x]` ao passar. Anote o que falhar ao lado.
 ## Recuperação
 - [ ] "Sair do Doca": taskbar do Windows volta normal
 - [ ] Encerrar o Doca pelo Gerenciador de Tarefas: taskbar volta; Doca **não** reabre
+- [ ] Desligar o PC e ligar de novo: preferências iguais e nenhum "terminou inesperadamente" novo no `log.txt`
 - [ ] Travamento (simulado): taskbar volta e o Doca reabre sozinho

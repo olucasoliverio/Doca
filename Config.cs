@@ -151,20 +151,14 @@ internal sealed class DocaConfig
 
     private static readonly JsonSerializerOptions json = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
+    /// <summary>What is on disk (the backup when the file is damaged), or null when there is nothing usable.</summary>
+    public static DocaConfig? Read() => SafeFile.Read(FilePath, Parse, App.Log);
+
+    internal static DocaConfig? Parse(string text) => JsonSerializer.Deserialize<DocaConfig>(text, json);
+
     public static DocaConfig Load()
     {
-        DocaConfig cfg;
-        try
-        {
-            cfg = File.Exists(FilePath)
-                ? JsonSerializer.Deserialize<DocaConfig>(File.ReadAllText(FilePath), json) ?? new DocaConfig()
-                : CreateDefault();
-        }
-        catch (Exception ex)
-        {
-            App.Log(ex);
-            cfg = CreateDefault();
-        }
+        var cfg = Read() ?? CreateDefault();
         foreach (var p in cfg.Pinned) cfg.Resolve(p);
         // Widgets added after a config was saved show up once; removing them afterwards sticks.
         if (!cfg.BatteriesWidgetAdded)
@@ -194,7 +188,7 @@ internal sealed class DocaConfig
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, json));
+            SafeFile.Write(FilePath, JsonSerializer.Serialize(this, json));
         }
         catch (Exception ex) { App.Log(ex); }
     }

@@ -293,14 +293,17 @@ internal sealed class SpotlightWindow : Window
     /// "2*3,5" → 7. With a comma, it is the decimal separator and dots group thousands (pt-BR);
     /// without one, a dot is the decimal point ("2.5"). Enter copies the result.
     /// </summary>
-    private static SpotlightItem? Calculate(string raw)
+    internal static SpotlightItem? Calculate(string raw)
     {
         if (raw.Length < 2 || !raw.Any(char.IsDigit) || raw.Any(c => !"0123456789.,+-*/()% ".Contains(c))) return null;
         if (!raw.Skip(1).Any(c => "+-*/%".Contains(c))) return null;
         try
         {
             string expr = raw.Contains(',') ? raw.Replace(".", "").Replace(',', '.') : raw;
-            object v = new DataTable().Compute(expr, null);
+            object v;
+            try { v = new DataTable().Compute(expr, null); }
+            // Whole numbers are 32-bit there: "100000*100000" overflows. Decimals are not, but they have no "%".
+            catch (OverflowException) { v = new DataTable().Compute(System.Text.RegularExpressions.Regex.Replace(expr, @"(?<![\d.])\d+(?![\d.])", "$0.0"), null); }
             double d = Convert.ToDouble(v, CultureInfo.InvariantCulture);
             if (double.IsNaN(d) || double.IsInfinity(d)) return null;
             string text = d.ToString("#,##0.##########", CultureInfo.GetCultureInfo("pt-BR"));
