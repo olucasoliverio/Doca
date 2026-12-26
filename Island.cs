@@ -726,7 +726,7 @@ internal sealed class IslandWindow : Window
     /// <summary>"Doca.exe --island": open the panel, then the next tab on each call, then close.</summary>
     public void StepPanel()
     {
-        if (!standalone || !IsVisible) return;
+        if (!IsVisible) return;
         if (!hovering) { Expand(); return; }
         if (dashboard != null && dashboard.Next()) return;
         Collapse();

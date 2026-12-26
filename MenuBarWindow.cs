@@ -121,6 +121,8 @@ internal sealed class MenuBarWindow : Window
     private readonly IntPtr monitor;
     private AppBar? appBar;
     private IslandWindow? island;
+    /// <summary>The island on this bar (null until loaded, or when turned off).</summary>
+    public IslandWindow? OwnIsland => island;
     /// <summary>Width kept free in the middle of the bar for the island's resting pill (DIP).</summary>
     private const double IslandReserve = 200;
     private int statusTicks;
