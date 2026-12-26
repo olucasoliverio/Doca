@@ -213,15 +213,15 @@ internal sealed class PlayerView : StackPanel
     private static Brush hover => IslandTheme.InkA(0x24);
     private static Brush artPlaceholder => IslandTheme.InkA(0x30);
 
-    private readonly Border art = new() { CornerRadius = new CornerRadius(8) };
+    private readonly Border art = new() { CornerRadius = new CornerRadius(Look.RadiusControl) };
     private readonly TextBlock artGlyph = new() { Text = "", FontFamily = new FontFamily(IconFont), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.6 };
-    private readonly TextBlock title = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock artist = new() { FontSize = 12, Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock app = new() { FontSize = 11, Opacity = 0.5, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
+    private readonly TextBlock title = new() { FontSize = Look.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock artist = new() { FontSize = Look.Small, Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock app = new() { FontSize = Look.Small, Opacity = 0.5, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
     private readonly Grid timeline = new() { Margin = new Thickness(0, 10, 0, 0) };
     // The theme's progress style (a plain bar, or hearts/petals/stars on some island themes).
     private readonly ThemedBar bar = new(4);
-    private readonly TextBlock elapsed = new() { FontSize = 11, Opacity = 0.55 }, remaining = new() { FontSize = 11, Opacity = 0.55, HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly TextBlock elapsed = new() { FontSize = Look.Small, Opacity = 0.55 }, remaining = new() { FontSize = Look.Small, Opacity = 0.55, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly Border prev, play, next;
     private readonly DispatcherTimer tick = new() { Interval = TimeSpan.FromSeconds(1) };
 
@@ -293,7 +293,7 @@ internal sealed class PlayerView : StackPanel
         var b = new Border
         {
             Child = new TextBlock { Text = glyph, FontFamily = new FontFamily(IconFont), FontSize = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-            Width = size + 22, Height = size + 18, CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, ToolTip = tip,
+            Width = size + 22, Height = size + 18, CornerRadius = new CornerRadius(Look.RadiusControl), Background = Brushes.Transparent, ToolTip = tip,
         };
         b.MouseEnter += (_, _) => b.Background = hover;
         b.MouseLeave += (_, _) => b.Background = Brushes.Transparent;

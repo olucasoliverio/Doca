@@ -322,7 +322,7 @@ internal sealed class IslandWindow : Window
         Width = MaxW;
         Height = MaxH;
         FontFamily = new FontFamily(cfg.Font);
-        FontSize = 13;
+        FontSize = Look.Body;
         Foreground = IslandTheme.InkBrush;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
         UseLayoutRounding = true;
@@ -1189,7 +1189,7 @@ internal sealed class IslandWindow : Window
         private readonly Border pausedArt = Art(16, 8);
         private readonly TextBlock clock = new()
         {
-            FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), FontWeight = FontWeights.Bold, FontSize = 14,
+            FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), FontWeight = FontWeights.Bold, FontSize = Look.Title,
             VerticalAlignment = VerticalAlignment.Center,
         };
         private readonly System.Windows.Shapes.Ellipse camDot = Dot(IslandBrushes.Green), micDot = Dot(IslandBrushes.Orange);
@@ -1259,7 +1259,7 @@ internal sealed class IslandWindow : Window
         }
 
         private static System.Windows.Shapes.Ellipse Dot(Brush b) => new() { Width = 7, Height = 7, Fill = b, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
-        private static TextBlock BadgeText() => new() { FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
+        private static TextBlock BadgeText() => new() { FontSize = Look.Body, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
 
         private static StackPanel Badge(string glyph, TextBlock text)
         {
@@ -1463,7 +1463,7 @@ internal sealed class IslandWindow : Window
     {
         private readonly TextBlock glyph = Glyph("", 14);
         private readonly ThemedBar bar = new() { Width = TrackWidth };
-        private readonly TextBlock pct = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Opacity = 0.8 };
+        private readonly TextBlock pct = new() { FontSize = Look.Small, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Opacity = 0.8 };
         private const double TrackWidth = 150;
 
         public LevelView()
@@ -1493,8 +1493,8 @@ internal sealed class IslandWindow : Window
     private sealed class TrackView : Grid
     {
         private readonly Border art = Art(36, 8);
-        private readonly TextBlock title = new() { FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-        private readonly TextBlock artist = new() { FontSize = 11.5, Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TextBlock title = new() { FontSize = Look.Body, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TextBlock artist = new() { FontSize = Look.Small, Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly Equalizer eq = new() { Margin = new Thickness(10, 0, 16, 0) };
 
         public TrackView()
@@ -1537,7 +1537,7 @@ internal sealed class IslandWindow : Window
             Grid.SetColumn(name, 1);
             var state = new TextBlock
             {
-                Text = a.State, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 18, 0),
+                Text = a.State, FontSize = Look.Small, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 18, 0),
                 Foreground = a.StateBrush ?? (a.On ? IslandBrushes.Green : IslandBrushes.Dim),
             };
             Grid.SetColumn(state, 2);
@@ -1558,12 +1558,12 @@ internal sealed class IslandWindow : Window
             Children.Add(icon);
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 20, 0) };
             bool titled = n.Title != n.App;
-            var head = new TextBlock { Text = titled ? n.Title : n.App, FontWeight = FontWeights.SemiBold, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis };
+            var head = new TextBlock { Text = titled ? n.Title : n.App, FontWeight = FontWeights.SemiBold, FontSize = Look.Body, TextTrimming = TextTrimming.CharacterEllipsis };
             text.Children.Add(head);
             string line = string.Join(" ", n.Body.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
             if (line.Length == 0 && titled) line = n.App;
             if (line.Length > 0)
-                text.Children.Add(new TextBlock { Text = line, FontSize = 11.5, Foreground = IslandBrushes.Dim, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) });
+                text.Children.Add(new TextBlock { Text = line, FontSize = Look.Small, Foreground = IslandBrushes.Dim, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) });
             Grid.SetColumn(text, 1);
             Children.Add(text);
         }
@@ -1580,7 +1580,7 @@ internal sealed class IslandWindow : Window
     }
 
     /// <summary>
-    /// Standalone island's panel: tabs Música · Calendário · Controles · Bandeja · Arquivos · Copiados · Timer
+    /// The island's panel: four named tabs, the others under "Mais"
     /// (click or mouse wheel) and the system menu. Calendar and Control Center are the menu bar panels' own content, borrowed with
     /// Flyout.Detach and given back (window closed) when the tab changes or the island collapses.
     /// </summary>
@@ -1623,19 +1623,9 @@ internal sealed class IslandWindow : Window
             // ThemeMode would also give the island window a backdrop).
             try { Resources.MergedDictionaries.Add(new ResourceDictionary { Source = IslandTheme.FluentDictionary }); }
             catch (Exception ex) { App.Log(ex); }
-            // The island's accent (white by default) instead of the Windows accent blue on sliders, toggles and buttons.
+            // The island's accent instead of the Windows one on sliders, toggles and buttons.
             var ac = IslandTheme.Accent;
-            var accent = Frozen(new SolidColorBrush(ac));
-            var accentDim = Frozen(new SolidColorBrush(Color.FromArgb(0xE6, ac.R, ac.G, ac.B)));
-            var accentLow = Frozen(new SolidColorBrush(Color.FromArgb(0xCC, ac.R, ac.G, ac.B)));
-            Resources["AccentFillColorDefaultBrush"] = accent;
-            Resources["AccentFillColorSecondaryBrush"] = accentDim;
-            Resources["AccentFillColorTertiaryBrush"] = accentLow;
-            Resources["TextOnAccentFillColorPrimaryBrush"] = IslandBrushes.On(ac);
-            // The Fluent slider paints its value and thumb with these (aliases of the accent resolved at load).
-            Resources["SliderThumbBackground"] = accent;
-            Resources["SliderThumbBackgroundPointerOver"] = accentDim;
-            Resources["SliderThumbBackgroundPressed"] = accentLow;
+            Look.ApplyAccent(Resources, ac);
             chipOn = ac == IslandTheme.Ink ? IslandTheme.InkA(0x2E) : Frozen(new SolidColorBrush(Color.FromArgb(IslandTheme.Light ? (byte)0x40 : (byte)0x55, ac.R, ac.G, ac.B)));
 
             // The tab used last, also across restarts.
@@ -1644,30 +1634,18 @@ internal sealed class IslandWindow : Window
             if (order.Length == 0) order = Enumerable.Range(0, tabs.Length).ToArray();
 
             var header = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            foreach (int i in order)
-            {
-                int n = i;
-                // Icon-only tabs (name in the tooltip): a quiet toolbar instead of a row of labels.
-                var chip = new Border
-                {
-                    // 32+2 wide: all nine tabs plus the three round buttons fit the 404 DIP header.
-                    Child = Glyph(tabs[i].glyph, 15), Width = 32, Height = 28, CornerRadius = new CornerRadius(14), Margin = new Thickness(0, 0, 2, 0),
-                    Cursor = Cursors.Hand, ToolTip = tabs[i].name,
-                };
-                BarFx.Prepare(chip);
-                chip.MouseEnter += (_, _) => { if (index != n) BarFx.Hot(chip, true); };
-                chip.MouseLeave += (_, _) => { if (index != n) BarFx.Hot(chip, false); };
-                chip.MouseLeftButtonUp += (_, e) => { e.Handled = true; Select(n); };
-                chips[i] = chip;
-                row.Children.Add(chip);
-            }
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-4, 0, 0, 0) };
+            // Up to five fit with their names; with more, four and "Mais" (nine nameless icons said nothing).
+            int shown = order.Length <= MaxChips ? order.Length : MaxChips - 1;
+            foreach (int i in order.Take(shown)) row.Children.Add(chips[i] = Chip(tabs[i].glyph, tabs[i].name == "Notificações" ? "Avisos" : tabs[i].name, i));
+            if (shown < order.Length) row.Children.Add(more = Chip(IslandGlyphs.More, "Mais", MoreTab));
             header.Children.Add(row);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             // Spotlight lost its bar button in this mode; it lives here (and on Alt+Espaço).
             buttons.Children.Add(RoundButton(IslandGlyphs.Search, "Spotlight (Alt+Espaço)", _ => { dismiss(); SpotlightWindow.Toggle(cfg); }));
             buttons.Children.Add(RoundButton("", "Desligar, reiniciar, suspender", powerMenu));
-            buttons.Children.Add(RoundButton(IslandGlyphs.More, "Menu do sistema", systemMenu));
+            // Not "⋯" any more: that is "Mais" now.
+            buttons.Children.Add(RoundButton("\uE700", "Menu do sistema", systemMenu));
             header.Children.Add(buttons);
             Children.Add(header);
             Children.Add(body);
@@ -1691,6 +1669,44 @@ internal sealed class IslandWindow : Window
             };
         }
 
+        private const int MaxChips = 5, MoreTab = -2;
+        private readonly Border? more;
+
+        /// <summary>The button that stands for a tab: its own, or "Mais".</summary>
+        private Border? ChipOf(int n) => n >= 0 && chips[n] is { } own ? own : n == MoreTab || order.Contains(n) ? more : null;
+
+        private Border Chip(string glyph, string label, int n)
+        {
+            var content = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            content.Children.Add(Glyph(glyph, 15));
+            content.Children.Add(new TextBlock { Text = label, FontSize = Look.Small, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) });
+            // 60+1 wide: five of them plus the three round buttons fit the 404 DIP header.
+            var chip = new Border { Child = content, Width = 60, Height = 44, CornerRadius = new CornerRadius(Look.RadiusCard), Margin = new Thickness(0, 0, 1, 0), Cursor = Cursors.Hand };
+            System.Windows.Automation.AutomationProperties.SetName(chip, label);
+            BarFx.Prepare(chip);
+            chip.MouseEnter += (_, _) => { if (ChipOf(index) != chip) BarFx.Hot(chip, true); };
+            chip.MouseLeave += (_, _) => { if (ChipOf(index) != chip) BarFx.Hot(chip, false); };
+            chip.MouseLeftButtonUp += (_, e) => { e.Handled = true; Select(n); };
+            return chip;
+        }
+
+        /// <summary>"Mais": the tabs without a place in the header, as tiles.</summary>
+        private FrameworkElement MoreGrid()
+        {
+            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(-4) };
+            foreach (int i in order.Skip(MaxChips - 1))
+            {
+                int n = i;
+                var content = new StackPanel();
+                content.Children.Add(Glyph(tabs[i].glyph, 20));
+                content.Children.Add(new TextBlock { Text = tabs[i].name, FontSize = Look.Body, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) });
+                var tile = IslandBrushes.Button(content, () => Select(n), null, Look.RadiusCard, new Thickness(8, 16, 8, 14));
+                tile.Margin = new Thickness(4);
+                grid.Children.Add(tile);
+            }
+            return grid;
+        }
+
         public void SelectTab(int n)
         {
             if (IsLoaded) Select(n); else Preselect = n;
@@ -1698,8 +1714,7 @@ internal sealed class IslandWindow : Window
 
         private static Border RoundButton(string glyph, string tip, Action<FrameworkElement> click)
         {
-            // 30+2 wide: three of them plus all eight tabs still fit the 404 DIP header.
-            var b = new Border { Child = Glyph(glyph, 14), Width = 30, Height = 28, CornerRadius = new CornerRadius(14), Margin = new Thickness(2, 0, 0, 0), Cursor = Cursors.Hand, ToolTip = tip };
+            var b = new Border { Child = Glyph(glyph, 14), Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Margin = new Thickness(1, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, ToolTip = tip };
             BarFx.Prepare(b);
             b.MouseEnter += (_, _) => BarFx.Hot(b, true);
             b.MouseLeave += (_, _) => BarFx.Hot(b, false);
@@ -1727,15 +1742,20 @@ internal sealed class IslandWindow : Window
         {
             if (n == index) return;
             // A hidden tab can still open (files dragged in, a widget's title): no chip lights up then.
-            if (index >= 0 && chips[index] is { } old) { old.Background = null; BarFx.Prepare(old); }
-            index = lastTab = n;
-            if (cfg.IslandLastTab != tabs[n].name) { cfg.IslandLastTab = tabs[n].name; cfg.Save(); }
-            if (chips[n] is { } chip) chip.Background = chipOn;
+            if (ChipOf(index) is { } old) { old.Background = null; BarFx.Prepare(old); }
+            index = n;
+            if (n != MoreTab)
+            {
+                lastTab = n;
+                if (cfg.IslandLastTab != tabs[n].name) { cfg.IslandLastTab = tabs[n].name; cfg.Save(); }
+            }
+            if (ChipOf(n) is { } chip) chip.Background = chipOn;
             Release();
 
             FrameworkElement content;
             switch (n)
             {
+                case MoreTab: content = MoreGrid(); break;
                 case 0: content = new HomeView(cfg, Select, dismiss); break;
                 case 1:
                     content = NowPlaying.HasSession
@@ -1751,7 +1771,7 @@ internal sealed class IslandWindow : Window
                     // Scrolls past the island window's height (two monitors' brightness + the per-app mixer).
                     content = new ScrollViewer
                     {
-                        Content = controls, MaxHeight = 470, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                        Content = controls, MaxHeight = 454, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                         Margin = new Thickness(0, 0, -6, 0), Padding = new Thickness(0, 0, 6, 0),
                     };
                     break;

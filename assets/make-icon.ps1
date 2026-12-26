@@ -1,7 +1,9 @@
-﻿# Draws Doca's icon (the ⊞ logo on a blue→violet squircle, same as the Preferences sidebar) at every size
+﻿# Draws Doca's icon (three apps on the dock, white on violet: Logo and Accent of Look.cs) at every size
 # Windows asks for and packs them into Assets\doca.ico (PNG entries). Run again after changing the design:
 #   powershell -ExecutionPolicy Bypass -File Assets\make-icon.ps1
 Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase
+
+$logo = [regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\Look.cs')), 'Logo = "([^"]+)"').Groups[1].Value
 
 function Render-Size([int]$px) {
     $dv = New-Object System.Windows.Media.DrawingVisual
@@ -11,26 +13,14 @@ function Render-Size([int]$px) {
     $s = $px - 2 * $m
     $rect = New-Object System.Windows.Rect $m, $m, $s, $s
     $r = $s * 0.24
-    $c1 = [System.Windows.Media.Color]::FromRgb(0x4C, 0x9B, 0xFF)
-    $c2 = [System.Windows.Media.Color]::FromRgb(0x8A, 0x4D, 0xFF)
-    $bg = New-Object System.Windows.Media.LinearGradientBrush $c1, $c2, 45
+    $bg = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromRgb(0x7C, 0x6C, 0xF6))
     $dc.DrawRoundedRectangle($bg, $null, $rect, $r, $r)
-    # Soft light from the top (skipped where it would only blur a 16 px icon).
-    if ($px -ge 32) {
-        $hl = New-Object System.Windows.Media.LinearGradientBrush ([System.Windows.Media.Color]::FromArgb(0x38, 255, 255, 255)), ([System.Windows.Media.Color]::FromArgb(0, 255, 255, 255)), 90
-        $dc.DrawRoundedRectangle($hl, $null, $rect, $r, $r)
-    }
-    # The four squares: 44% of the tile, centered.
-    $g = $s * 0.44
-    $gap = $g * 0.08
-    $q = ($g - $gap) / 2
-    $x0 = $m + ($s - $g) / 2
-    $y0 = $m + ($s - $g) / 2
-    $qr = if ($px -ge 48) { $q * 0.12 } else { 0 }
-    foreach ($i in 0, 1) { foreach ($j in 0, 1) {
-        $qrect = New-Object System.Windows.Rect ($x0 + $i * ($q + $gap)), ($y0 + $j * ($q + $gap)), $q, $q
-        $dc.DrawRoundedRectangle([System.Windows.Media.Brushes]::White, $null, $qrect, $qr, $qr)
-    } }
+    # The mark is 36 x 25, 64% of the tile wide (a bit more on the tiny ones), centered.
+    $k = $s * $(if ($px -le 24) { 0.76 } else { 0.64 }) / 36
+    $t = New-Object System.Windows.Media.MatrixTransform $k, 0, 0, $k, ($m + ($s - 36 * $k) / 2), ($m + ($s - 25 * $k) / 2)
+    $dc.PushTransform($t)
+    $dc.DrawGeometry([System.Windows.Media.Brushes]::White, $null, [System.Windows.Media.Geometry]::Parse($logo))
+    $dc.Pop()
     $dc.Close()
     $bmp = New-Object System.Windows.Media.Imaging.RenderTargetBitmap $px, $px, 96, 96, ([System.Windows.Media.PixelFormats]::Pbgra32)
     $bmp.Render($dv)

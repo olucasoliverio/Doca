@@ -295,7 +295,7 @@ internal sealed class QuickActions : UniformGrid
         var s = new StackPanel();
         var circle = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(20), Background = IslandBrushes.Card, HorizontalAlignment = HorizontalAlignment.Center, Child = IslandBrushes.Glyph(glyph, 15) };
         s.Children.Add(circle);
-        var text = new TextBlock { Text = label, FontSize = 11, Opacity = 0.75, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+        var text = new TextBlock { Text = label, FontSize = Look.Small, Opacity = 0.75, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         labelOut?.Invoke(text);
         s.Children.Add(text);
         var b = new Border { Child = s, Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = tip, Padding = new Thickness(0, 2, 0, 2) };
@@ -318,8 +318,8 @@ internal sealed class ColorPickerWindow : Window
 
     private readonly Canvas canvas = new();
     private readonly Border tag;
-    private readonly Border swatch = new() { Width = 22, Height = 22, CornerRadius = new CornerRadius(6), BorderBrush = new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1) };
-    private readonly TextBlock hex = new() { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 2, 0), FontFamily = new FontFamily("Cascadia Mono, Consolas") };
+    private readonly Border swatch = new() { Width = 22, Height = 22, CornerRadius = new CornerRadius(Look.RadiusSmall), BorderBrush = new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1) };
+    private readonly TextBlock hex = new() { FontSize = Look.Body, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 2, 0), FontFamily = new FontFamily("Cascadia Mono, Consolas") };
     private Color color;
 
     public static void Pick() => new ColorPickerWindow().Show();
@@ -336,7 +336,7 @@ internal sealed class ColorPickerWindow : Window
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(swatch);
         row.Children.Add(hex);
-        tag = new Border { Child = row, Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x12, 0x12, 0x12)), CornerRadius = new CornerRadius(10), Padding = new Thickness(6), IsHitTestVisible = false };
+        tag = new Border { Child = row, Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x12, 0x12, 0x12)), CornerRadius = new CornerRadius(Look.RadiusControl), Padding = new Thickness(6), IsHitTestVisible = false };
         canvas.Children.Add(tag);
         Content = canvas;
         SourceInitialized += (_, _) =>

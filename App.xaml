@@ -14,7 +14,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ContextMenu">
                         <!-- Short fade + grow on open (direction-neutral: bar menus open down, Dock menus up) -->
-                        <Border x:Name="Root" Margin="0,0,10,10" Padding="5" CornerRadius="9"
+                        <Border x:Name="Root" Margin="0,0,10,10" Padding="5" CornerRadius="8"
                                 Background="#F5262629" BorderBrush="#40FFFFFF" BorderThickness="1"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
@@ -52,7 +52,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="MenuItem">
                         <Grid>
-                            <Border x:Name="Bd" CornerRadius="5" Padding="6,3,10,4" Background="Transparent">
+                            <Border x:Name="Bd" CornerRadius="6" Padding="6,3,10,4" Background="Transparent">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="18" />
@@ -69,7 +69,7 @@
                             <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="4" VerticalOffset="-6" AllowsTransparency="True"
                                    Focusable="False" PopupAnimation="None"
                                    IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
-                                <Border x:Name="SubRoot" Margin="0,0,10,10" Padding="5" CornerRadius="9" MinWidth="160"
+                                <Border x:Name="SubRoot" Margin="0,0,10,10" Padding="5" CornerRadius="8" MinWidth="160"
                                         Background="#F5262629" BorderBrush="#40FFFFFF" BorderThickness="1"
                                         RenderTransformOrigin="0,0">
                                     <Border.RenderTransform>
@@ -102,7 +102,7 @@
                                 </Trigger.EnterActions>
                             </Trigger>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FF0A63D9" />
+                                <Setter TargetName="Bd" Property="Background" Value="#FF6A5AE8" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Check" Property="Visibility" Value="Visible" />

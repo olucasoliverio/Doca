@@ -93,10 +93,14 @@ internal sealed class DocaConfig
     /// <summary>Island background and accent (sliders, bars, selected tab), "#RRGGBB".</summary>
     public string IslandColor { get; set; } = "#000000";
     public string IslandAccent { get; set; } = "#FFFFFF";
-    /// <summary>Tabs of the island's panel, in order (the ones left out are hidden).</summary>
-    public List<string> IslandTabs { get; set; } = new() { "Início", "Notificações", "Música", "Calendário", "Controles", "Bandeja", "Arquivos", "Copiados", "Timer" };
+    internal static readonly string[] DefaultTabs = { "Início", "Controles", "Notificações", "Arquivos", "Música", "Calendário", "Bandeja", "Copiados", "Timer" };
+    /// <summary>The default order while every tab was a nameless icon, all in one row.</summary>
+    internal static readonly string[] OldDefaultTabs = { "Início", "Notificações", "Música", "Calendário", "Controles", "Bandeja", "Arquivos", "Copiados", "Timer" };
+    /// <summary>Tabs of the island's panel, in order (the ones left out are hidden). The first four have a place of their own, the rest is under "Mais".</summary>
+    public List<string> IslandTabs { get; set; } = new(DefaultTabs);
     /// <summary>The Notificações tab was offered once (added to configs saved before it existed).</summary>
     public bool NotificationsTabAdded { get; set; }
+    public bool TabsRegrouped { get; set; }
     /// <summary>Windows notifications (toasts) on the island and in the Notificações tab.</summary>
     public bool IslandNotifications { get; set; } = true;
     /// <summary>Widgets on the panel's home tab, in order.</summary>
@@ -179,8 +183,20 @@ internal sealed class DocaConfig
             }
             cfg.NotificationsTabAdded = true;
         }
+        cfg.RegroupTabs();
         cfg.Save();
         return cfg;
+    }
+
+    /// <summary>
+    /// Once: whoever never touched the old order gets the new one, where the four tabs used most come first.
+    /// An order chosen by hand stays as it is.
+    /// </summary>
+    internal void RegroupTabs()
+    {
+        if (TabsRegrouped) return;
+        if (IslandTabs.SequenceEqual(OldDefaultTabs)) IslandTabs = new(DefaultTabs);
+        TabsRegrouped = true;
     }
 
     public void Save()

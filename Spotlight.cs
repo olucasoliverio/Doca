@@ -21,7 +21,7 @@ internal sealed class SpotlightWindow : Window
 {
     private const string IconFont = "Segoe Fluent Icons, Segoe MDL2 Assets";
     private const int MaxResults = 8;
-    private static readonly Brush selectedBrush = Frozen(new SolidColorBrush(Color.FromArgb(0xD0, 0x0A, 0x63, 0xD9)));
+    private static readonly Brush selectedBrush = Look.AccentFillBrush;
     private static readonly Brush hoverBrush = Frozen(new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)));
 
     private static SpotlightWindow? current;
@@ -73,14 +73,14 @@ internal sealed class SpotlightWindow : Window
         // ("Variable Text") is cut for 9–14 px and looks wide and heavy at 24.
         box = new TextBox
         {
-            FontSize = 24, FontFamily = display, FontWeight = FontWeight.FromOpenTypeWeight(350), Foreground = Brushes.White, CaretBrush = Brushes.White, Background = Brushes.Transparent,
+            FontSize = Look.Large, FontFamily = display, Foreground = Brushes.White, CaretBrush = Brushes.White, Background = Brushes.Transparent,
             BorderThickness = new Thickness(0), VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(0),
             SelectionBrush = selectedBrush,
         };
         TextOptions.SetTextFormattingMode(box, TextFormattingMode.Ideal);
         var placeholder = new TextBlock
         {
-            Text = "Pesquisar apps, configurações, contas…", FontSize = 24, FontFamily = display, FontWeight = FontWeight.FromOpenTypeWeight(350), Opacity = 0.35,
+            Text = "Pesquisar apps, configurações, contas…", FontSize = Look.Large, FontFamily = display, Opacity = 0.55,
             VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Margin = new Thickness(2, 0, 0, 0),
         };
         TextOptions.SetTextFormattingMode(placeholder, TextFormattingMode.Ideal);
@@ -102,7 +102,7 @@ internal sealed class SpotlightWindow : Window
         body.Children.Add(search);
         body.Children.Add(divider);
         body.Children.Add(list);
-        Content = new Border { Child = body, Background = new SolidColorBrush(Color.FromArgb(0x60, 0x20, 0x20, 0x22)) };
+        Content = new Border { Child = body, Background = Look.PanelBrush };
 
         box.TextChanged += (_, _) =>
         {
@@ -116,7 +116,7 @@ internal sealed class SpotlightWindow : Window
         SizeChanged += (_, _) => Place();
     }
 
-    /// <summary>Same acrylic, rounded, dark look as the menu bar flyouts.</summary>
+    /// <summary>Rounded, with the island's near-black: acrylic alone turned into a flat gray slab over dark windows.</summary>
     private void MakeGlass()
     {
         IntPtr h = new WindowInteropHelper(this).Handle;
@@ -127,6 +127,8 @@ internal sealed class SpotlightWindow : Window
         Native.DwmSetWindowAttribute(h, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
         Native.DwmSetWindowAttribute(h, Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
         Native.DwmSetWindowAttribute(h, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, ref acrylic, sizeof(int));
+        int border = Look.PanelBorder.R | Look.PanelBorder.G << 8 | Look.PanelBorder.B << 16; // COLORREF
+        Native.DwmSetWindowAttribute(h, 34 /* DWMWA_BORDER_COLOR */, ref border, sizeof(int));
         long ex = (Native.ExStyle(h) | Native.WS_EX_TOOLWINDOW) & ~Native.WS_EX_APPWINDOW;
         Native.SetWindowLongPtr(h, Native.GWL_EXSTYLE, new IntPtr(ex));
     }
@@ -243,6 +245,7 @@ internal sealed class SpotlightWindow : Window
         var g = new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) });
         g.ColumnDefinitions.Add(new ColumnDefinition());
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         if (it.IconSource != null)
         {
@@ -257,12 +260,16 @@ internal sealed class SpotlightWindow : Window
         }
 
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        texts.Children.Add(new TextBlock { Text = it.Name, FontSize = 15, TextTrimming = TextTrimming.CharacterEllipsis });
-        texts.Children.Add(new TextBlock { Text = it.Detail, FontSize = 12, Opacity = 0.65, Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+        texts.Children.Add(new TextBlock { Text = it.Name, FontSize = Look.Title, TextTrimming = TextTrimming.CharacterEllipsis });
+        texts.Children.Add(new TextBlock { Text = it.Detail, FontSize = Look.Small, Opacity = 0.65, Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetColumn(texts, 1);
         g.Children.Add(texts);
+        // Shown on the selected row only (Select): the keyboard is the way through this list.
+        var enter = new TextBlock { Text = it.Id == "calc" ? "Enter copia" : "Enter abre", FontSize = Look.Small, Opacity = 0.85, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0), Visibility = Visibility.Hidden };
+        Grid.SetColumn(enter, 2);
+        g.Children.Add(enter);
 
-        var row = new Border { Child = g, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent };
+        var row = new Border { Child = g, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(Look.RadiusControl), Background = Brushes.Transparent };
         row.MouseEnter += (_, _) => { if (index != selected) row.Background = hoverBrush; };
         row.MouseLeave += (_, _) => { if (index != selected) row.Background = Brushes.Transparent; };
         row.MouseLeftButtonUp += (_, _) => Run(it);
@@ -274,7 +281,12 @@ internal sealed class SpotlightWindow : Window
         if (results.Count == 0) return;
         selected = (index + results.Count) % results.Count;
         for (int i = 0; i < list.Children.Count; i++)
-            ((Border)list.Children[i]).Background = i == selected ? selectedBrush : Brushes.Transparent;
+        {
+            var row = (Border)list.Children[i];
+            row.Background = i == selected ? selectedBrush : Brushes.Transparent;
+            var cells = ((Grid)row.Child).Children;
+            cells[^1].Visibility = i == selected ? Visibility.Visible : Visibility.Hidden;
+        }
     }
 
     private void Run(SpotlightItem it)
@@ -307,7 +319,7 @@ internal sealed class SpotlightWindow : Window
             double d = Convert.ToDouble(v, CultureInfo.InvariantCulture);
             if (double.IsNaN(d) || double.IsInfinity(d)) return null;
             string text = d.ToString("#,##0.##########", CultureInfo.GetCultureInfo("pt-BR"));
-            return new SpotlightItem("calc", "= " + text, "Enter copia o resultado", null, "", "", () => Clipboard.SetText(text));
+            return new SpotlightItem("calc", "= " + text, "Resultado da conta", null, "", "", () => Clipboard.SetText(text));
         }
         catch { return null; }
     }

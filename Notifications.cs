@@ -282,7 +282,7 @@ internal sealed class NotificationsView : StackPanel
         if (n.Body.Length > 0)
             text.Children.Add(new TextBlock
             {
-                Text = n.Body, FontSize = 12, Foreground = IslandTheme.InkA(0xD0), TextWrapping = TextWrapping.Wrap,
+                Text = n.Body, FontSize = Look.Small, Foreground = IslandTheme.InkA(0xD0), TextWrapping = TextWrapping.Wrap,
                 TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 50, Margin = new Thickness(0, 1, 0, 0),
             });
         Grid.SetColumn(text, 1);
@@ -295,7 +295,7 @@ internal sealed class NotificationsView : StackPanel
         Grid.SetColumn(close, 2);
         grid.Children.Add(close);
 
-        var row = new Border { Child = grid, Padding = new Thickness(8, 9, 8, 9), Margin = new Thickness(0, 0, 0, 4), CornerRadius = new CornerRadius(12), Background = IslandBrushes.Card, Cursor = Cursors.Hand };
+        var row = new Border { Child = grid, Padding = new Thickness(8, 9, 8, 9), Margin = new Thickness(0, 0, 0, 4), CornerRadius = new CornerRadius(Look.RadiusCard), Background = IslandBrushes.Card, Cursor = Cursors.Hand };
         row.MouseEnter += (_, _) => { row.Background = IslandBrushes.Faint; close.Visibility = Visibility.Visible; };
         row.MouseLeave += (_, _) => { row.Background = IslandBrushes.Card; close.Visibility = Visibility.Hidden; };
         row.MouseLeftButtonUp += (_, e) =>

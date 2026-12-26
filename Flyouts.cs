@@ -24,9 +24,8 @@ internal abstract class Flyout : Window
     private static DateTime lastClosed;
 
     protected const string IconFont = "Segoe Fluent Icons, Segoe MDL2 Assets";
-    private static readonly Brush blue = new SolidColorBrush(Color.FromRgb(0x0A, 0x63, 0xD9));
-    /// <summary>"On" circles, today in the calendar: the island theme's accent when it has a color, else blue.</summary>
-    protected static Brush Accent => IslandTheme.Accent == IslandTheme.Ink ? blue : IslandTheme.AccentBrush;
+    /// <summary>"On" circles, today in the calendar: the island theme's accent (Doca's own a bit darker, white text sits on it).</summary>
+    protected static Brush Accent => IslandTheme.Accent == Look.Accent ? Look.AccentFillBrush : IslandTheme.AccentBrush;
     // Ink-based (IslandTheme): white on the dark look, dark on the island's light themes.
     protected static Brush RowHover => IslandTheme.InkA(0x24);
 
@@ -79,6 +78,7 @@ internal abstract class Flyout : Window
     {
         ThemeMode = IslandTheme.Light ? ThemeMode.Light : ThemeMode.Dark;
 #pragma warning restore WPF0001
+        Look.ApplyAccent(Resources, IslandTheme.Accent);
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
@@ -144,9 +144,9 @@ internal abstract class Flyout : Window
 
     #region Building blocks
 
-    protected static TextBlock Heading(string text) => new() { Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 8) };
+    protected static TextBlock Heading(string text) => new() { Text = text, FontSize = Look.Title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 8) };
 
-    protected static TextBlock Caption(string text) => new() { Text = text, FontSize = 12, Opacity = 0.6, Margin = new Thickness(2, 10, 0, 4) };
+    protected static TextBlock Caption(string text) => new() { Text = text, FontSize = Look.Small, Opacity = 0.6, Margin = new Thickness(2, 10, 0, 4) };
 
     protected static TextBlock Glyph(string g, double size = 16) => new() { Text = g, FontFamily = new FontFamily(IconFont), FontSize = size, VerticalAlignment = VerticalAlignment.Center };
 
@@ -162,12 +162,12 @@ internal abstract class Flyout : Window
         if (icon is FrameworkElement fe) { fe.Margin = new Thickness(0, 0, 10, 0); fe.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(icon); }
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         texts.Children.Add(new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis });
-        if (detail != null) texts.Children.Add(new TextBlock { Text = detail, FontSize = 11, Opacity = 0.6 });
+        if (detail != null) texts.Children.Add(new TextBlock { Text = detail, FontSize = Look.Small, Opacity = 0.6 });
         Grid.SetColumn(texts, 1);
         g.Children.Add(texts);
         if (trailing != null) { Grid.SetColumn(trailing, 2); g.Children.Add(trailing); }
 
-        var b = new Border { Child = g, Padding = new Thickness(8, 7, 8, 7), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent };
+        var b = new Border { Child = g, Padding = new Thickness(8, 7, 8, 7), CornerRadius = new CornerRadius(Look.RadiusSmall), Background = Brushes.Transparent };
         if (click != null)
         {
             b.MouseEnter += (_, _) => b.Background = RowHover;
@@ -197,9 +197,9 @@ internal abstract class Flyout : Window
 /// <summary>Clock → calendar of the month, like macOS' Notification Center date view.</summary>
 internal sealed class CalendarFlyout : Flyout
 {
-    private readonly TextBlock time = new() { FontSize = 30, FontWeight = FontWeights.SemiBold };
+    private readonly TextBlock time = new() { FontSize = Look.Display, FontWeight = FontWeights.SemiBold };
     private readonly TextBlock date = new() { Opacity = 0.7, Margin = new Thickness(0, 0, 0, 2) };
-    private readonly TextBlock monthTitle = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock monthTitle = new() { FontSize = Look.Title, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private readonly UniformGrid grid = new() { Columns = 7 };
     private readonly DispatcherTimer tick = new() { Interval = TimeSpan.FromSeconds(1) };
     private DateTime month;
@@ -260,7 +260,7 @@ internal sealed class CalendarFlyout : Flyout
         for (int i = 0; i < 7; i++)
         {
             string name = c.DateTimeFormat.ShortestDayNames[((int)first + i) % 7];
-            grid.Children.Add(new TextBlock { Text = name.ToUpper(), FontSize = 11, Opacity = 0.55, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) });
+            grid.Children.Add(new TextBlock { Text = name.ToUpper(), FontSize = Look.Small, Opacity = 0.55, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) });
         }
 
         int offset = ((int)month.DayOfWeek - (int)first + 7) % 7;
@@ -400,10 +400,10 @@ internal sealed class BluetoothFlyout : Flyout
     private readonly StackPanel found = new();
     private readonly ContentControl prompt = new();
     private readonly CheckBox power = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, MinWidth = 0, ToolTip = "Ligar/desligar o Bluetooth" };
-    private readonly TextBlock status = new() { FontSize = 12, Opacity = 0.7, Margin = new Thickness(2, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock status = new() { FontSize = Look.Small, Opacity = 0.7, Margin = new Thickness(2, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly Button add;
-    private static readonly Brush danger = new SolidColorBrush(Color.FromRgb(0xE8, 0x4A, 0x4A));
+    private static readonly Brush danger = Look.RedBrush;
 
     /// <summary>Connect/disconnect requests in flight: device key → (wanted state, when). Cleared when the state flips or after 20 s.</summary>
     private readonly Dictionary<string, (bool connect, DateTime at)> busy = new();
@@ -495,7 +495,7 @@ internal sealed class BluetoothFlyout : Flyout
 
             var trailing = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             if (!d.IsLowEnergy && waiting == null)
-                trailing.Children.Add(new TextBlock { Text = d.Connected ? "Desconectar" : "Conectar", FontSize = 12, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
+                trailing.Children.Add(new TextBlock { Text = d.Connected ? "Desconectar" : "Conectar", FontSize = Look.Small, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
             trailing.Children.Add(ForgetButton(d));
 
             var icon = Glyph(d.Glyph, 18);
@@ -512,7 +512,7 @@ internal sealed class BluetoothFlyout : Flyout
         bool armed = armedForget == key && (DateTime.Now - armedAt).TotalSeconds < 5;
         var b = new Button
         {
-            Content = armed ? new TextBlock { Text = "Esquecer?", FontSize = 12, Foreground = danger } : Glyph("", 12),
+            Content = armed ? new TextBlock { Text = "Esquecer?", FontSize = Look.Small, Foreground = danger } : Glyph("", 12),
             Padding = new Thickness(6, 3, 6, 3), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             ToolTip = armed ? "Clique de novo para esquecer" : "Esquecer dispositivo",
@@ -587,7 +587,7 @@ internal sealed class BluetoothFlyout : Flyout
     {
         found.Children.Clear();
         if (nearby.Count == 0)
-            found.Children.Add(new TextBlock { Text = "Procurando… Coloque o dispositivo em modo de pareamento (fones: segure o botão ou abra o estojo).", FontSize = 12, Opacity = 0.6, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 2, 4) });
+            found.Children.Add(new TextBlock { Text = "Procurando… Coloque o dispositivo em modo de pareamento (fones: segure o botão ou abra o estojo).", FontSize = Look.Small, Opacity = 0.6, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 2, 4) });
         foreach (var f in nearby)
         {
             var dev = f;
@@ -626,8 +626,8 @@ internal sealed class BluetoothFlyout : Flyout
         if (kind == Bluetooth.PairPrompt.Confirm) return Task.FromResult<(bool, string?)>((true, null));
 
         var panel = new StackPanel { Margin = new Thickness(2, 8, 2, 4) };
-        TextBlock Line(string t) => new() { Text = t, TextWrapping = TextWrapping.Wrap, FontSize = 12.5 };
-        TextBlock Code(string t) => new() { Text = t, FontSize = 26, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 6), FontFamily = new FontFamily("Cascadia Mono, Consolas") };
+        TextBlock Line(string t) => new() { Text = t, TextWrapping = TextWrapping.Wrap, FontSize = Look.Body };
+        TextBlock Code(string t) => new() { Text = t, FontSize = Look.Display, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 6), FontFamily = new FontFamily("Cascadia Mono, Consolas") };
 
         if (kind == Bluetooth.PairPrompt.ShowPin)
         {
@@ -680,12 +680,12 @@ internal sealed class BluetoothFlyout : Flyout
 internal sealed class WifiFlyout : Flyout
 {
     private readonly StackPanel list = new();
-    private readonly TextBlock status = new() { FontSize = 12, Opacity = 0.7, Margin = new Thickness(2, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock status = new() { FontSize = Look.Small, Opacity = 0.7, Margin = new Thickness(2, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(3) };
     private string? expanded;
     private string? armedForget;
     private DateTime armedAt;
-    private static readonly Brush danger = new SolidColorBrush(Color.FromRgb(0xE8, 0x4A, 0x4A));
+    private static readonly Brush danger = Look.RedBrush;
     private const string HiddenKey = " hidden";
 
     public WifiFlyout(DocaConfig cfg) : base(cfg, 340)
@@ -770,7 +770,7 @@ internal sealed class WifiFlyout : Flyout
         bool armed = armedForget == n.Ssid && (DateTime.Now - armedAt).TotalSeconds < 5;
         var b = new Button
         {
-            Content = armed ? new TextBlock { Text = "Esquecer?", FontSize = 12, Foreground = danger } : Glyph("", 12),
+            Content = armed ? new TextBlock { Text = "Esquecer?", FontSize = Look.Small, Foreground = danger } : Glyph("", 12),
             Padding = new Thickness(6, 3, 6, 3), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             ToolTip = armed ? "Clique de novo para esquecer a rede e a senha" : "Esquecer rede",
@@ -803,9 +803,9 @@ internal sealed class WifiFlyout : Flyout
         name.KeyDown += (_, e) => { if (e.Key == Key.Enter) pass.Focus(); };
         pass.KeyDown += (_, e) => { if (e.Key == Key.Enter) Join(); };
         var panel = new StackPanel { Margin = new Thickness(36, 2, 6, 8) };
-        panel.Children.Add(new TextBlock { Text = "Nome da rede", FontSize = 11, Opacity = 0.6, Margin = new Thickness(0, 0, 0, 2) });
+        panel.Children.Add(new TextBlock { Text = "Nome da rede", FontSize = Look.Small, Opacity = 0.6, Margin = new Thickness(0, 0, 0, 2) });
         panel.Children.Add(name);
-        panel.Children.Add(new TextBlock { Text = "Senha (vazia se a rede for aberta)", FontSize = 11, Opacity = 0.6, Margin = new Thickness(0, 0, 0, 2) });
+        panel.Children.Add(new TextBlock { Text = "Senha (vazia se a rede for aberta)", FontSize = Look.Small, Opacity = 0.6, Margin = new Thickness(0, 0, 0, 2) });
         var g = new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition());
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

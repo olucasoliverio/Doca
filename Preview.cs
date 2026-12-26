@@ -46,7 +46,7 @@ internal sealed class PreviewWindow : Window
             Background = cardFill,
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(Look.RadiusCard),
             Child = canvas,
         };
         SourceInitialized += (_, _) =>
@@ -97,14 +97,14 @@ internal sealed class PreviewWindow : Window
 
     private void AddSlot(IntPtr win, IntPtr thumb, double x, double w)
     {
-        var slot = new Border { Width = w + Pad * 2, Height = TitleH + ThumbH + Pad * 2, CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        var slot = new Border { Width = w + Pad * 2, Height = TitleH + ThumbH + Pad * 2, CornerRadius = new CornerRadius(Look.RadiusControl), Background = Brushes.Transparent, Cursor = Cursors.Hand };
         Canvas.SetLeft(slot, x - Pad + Pad);
         Canvas.SetTop(slot, Pad / 2);
 
         var grid = new Grid { Margin = new Thickness(Pad, Pad / 2, Pad, Pad) };
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(TitleH) });
         grid.RowDefinitions.Add(new RowDefinition());
-        var title = new TextBlock { Text = Native.WindowTitle(win), FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 22, 0) };
+        var title = new TextBlock { Text = Native.WindowTitle(win), FontSize = Look.Small, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 22, 0) };
         var close = new TextBlock
         {
             Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11,

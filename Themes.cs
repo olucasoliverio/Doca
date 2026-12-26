@@ -22,8 +22,8 @@ internal static class IslandTheme
 
     public static readonly ThemeDef[] All =
     {
-        new("Preto", C(0x000000), C(0x000000), Colors.White, Colors.White, false),
-        new("Grafite", C(0x1C1C1E), C(0x2A2A2D), Colors.White, Colors.White, false),
+        new("Preto", C(0x000000), C(0x000000), Colors.White, Look.Accent, false),
+        new("Grafite", C(0x1C1C1E), C(0x2A2A2D), Colors.White, Look.Accent, false),
         new("Meia-noite", C(0x0A1426), C(0x15284A), Colors.White, C(0x64A8FF), false),
         new("Roxo", C(0x150A26), C(0x2A1450), Colors.White, C(0xBF8CFF), false),
         new("Vinho", C(0x1E070F), C(0x3A0F20), Colors.White, C(0xFF7A9C), false),

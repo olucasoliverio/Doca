@@ -258,37 +258,76 @@ internal static class GpuSensors
 }
 
 /// <summary>
-/// The panel's home tab: a grid of small widgets (music, calendar, system, timer, downloads, clipboard) chosen
-/// in Preferências. A click on a widget's header opens its full tab.
+/// The panel's home tab: music across the top, the other widgets in pairs below (chosen in Preferências). Cards
+/// with nothing to say (no download, nothing copied) stay out, and an odd one takes the whole row, so there is
+/// never a hole. A click on a widget's header opens its full tab.
 /// </summary>
-internal sealed class HomeView : UniformGrid
+internal sealed class HomeView : Grid
 {
-    public const double CardW = 197, CardH = 112;
     private readonly Action<int> openTab;
     private readonly List<Action> cleanup = new();
+    private readonly List<(Border card, bool wide, Func<bool> visible)> cards = new();
+    private List<Border> shown = new();
 
     /// <param name="openTab">Opens a panel tab by index.</param>
     public HomeView(DocaConfig cfg, Action<int> openTab, Action dismiss)
     {
         this.openTab = openTab;
-        Columns = 2;
-        Margin = new Thickness(-5, -5, -5, -5);
+        Margin = new Thickness(-Gap);
+        ColumnDefinitions.Add(new ColumnDefinition());
+        ColumnDefinitions.Add(new ColumnDefinition());
+        bool batteries = cfg.IslandPeripherals && cfg.IslandWidgets.Contains("Baterias"), stats = cfg.IslandWidgets.Contains("Sistema");
         foreach (var w in cfg.IslandWidgets)
         {
-            var card = w switch
+            switch (w)
             {
-                "Música" => Music(),
-                "Calendário" => Calendar(),
-                "Sistema" => Stats(),
-                "Timer" => TimerCard(),
-                "Downloads" => Downloads(),
-                "Baterias" => cfg.IslandPeripherals ? Batteries() : null,
-                "Copiados" => cfg.IslandClipboard ? Clipboard(dismiss) : null,
-                _ => null,
-            };
-            if (card != null) Children.Add(card);
+                case "Música": Add(Music(), wide: true); break;
+                case "Calendário": Add(Calendar()); break;
+                case "Sistema": Add(Stats(batteries)); break;
+                case "Timer": Add(TimerCard()); break;
+                // Part of the Sistema card when that one is on.
+                case "Baterias" when batteries && !stats: Add(Card("\uE83F", "Baterias", null, BatteryRows()), visible: () => Peripherals.Items.Any()); break;
+                case "Downloads": Add(Downloads(), visible: () => DownloadWatch.Active.Any() || DownloadWatch.Recent.Count > 0); break;
+                case "Copiados" when cfg.IslandClipboard: Add(Clipboard(dismiss), visible: () => ClipboardHistory.Items.Count > 0); break;
+            }
         }
+        Arrange();
+        While(() => DownloadWatch.Changed += Arrange, () => DownloadWatch.Changed -= Arrange);
+        While(() => ClipboardHistory.Changed += Arrange, () => ClipboardHistory.Changed -= Arrange);
+        While(() => Peripherals.Changed += Arrange, () => Peripherals.Changed -= Arrange);
         Unloaded += (_, _) => { foreach (var c in cleanup) c(); cleanup.Clear(); };
+    }
+
+    private const double Gap = 4;
+
+    private void Add(Border card, bool wide = false, Func<bool>? visible = null) => cards.Add((card, wide, visible ?? (() => true)));
+
+    /// <summary>Places the cards that have something to show; does nothing while they are the same ones.</summary>
+    private void Arrange()
+    {
+        var now = cards.Where(c => c.visible()).ToList();
+        if (now.Select(c => c.card).SequenceEqual(shown)) return;
+        shown = now.Select(c => c.card).ToList();
+        Children.Clear();
+        RowDefinitions.Clear();
+        int row = -1;
+        bool open = false; // the current row has a free half
+        for (int i = 0; i < now.Count; i++)
+        {
+            var (card, wide, _) = now[i];
+            bool alone = !open && (wide || i == now.Count - 1 || now[i + 1].wide);
+            if (open && !wide) { SetColumn(card, 1); open = false; }
+            else
+            {
+                RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                row++;
+                SetColumn(card, 0);
+                open = !alone;
+            }
+            SetRow(card, row);
+            SetColumnSpan(card, alone ? 2 : 1);
+            Children.Add(card);
+        }
     }
 
     /// <summary>Hooks an event while the view is shown.</summary>
@@ -304,15 +343,15 @@ internal sealed class HomeView : UniformGrid
         var g = IslandBrushes.Glyph(glyph, 11);
         g.Foreground = IslandBrushes.Dim;
         head.Children.Add(g);
-        head.Children.Add(new TextBlock { Text = title, FontSize = 11.5, Foreground = IslandBrushes.Dim, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = title, FontSize = Look.Small, Foreground = IslandBrushes.Dim, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
         var dock = new DockPanel();
         DockPanel.SetDock(head, Dock.Top);
         dock.Children.Add(head);
         dock.Children.Add(body);
         var card = new Border
         {
-            Child = dock, Height = CardH, Margin = new Thickness(5), Padding = new Thickness(14, 11, 14, 12),
-            CornerRadius = new CornerRadius(18), Background = IslandBrushes.Card,
+            Child = dock, Margin = new Thickness(Gap), Padding = new Thickness(14, 11, 14, 12),
+            CornerRadius = new CornerRadius(Look.RadiusCard), Background = IslandBrushes.Card,
         };
         if (tab is int t)
         {
@@ -341,52 +380,66 @@ internal sealed class HomeView : UniformGrid
 
     #region Widgets
 
+    /// <summary>Across the whole panel: cover, names, progress and controls. The cover opens the Música tab.</summary>
     private Border Music()
     {
-        var art = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(11), Background = IslandBrushes.Faint, VerticalAlignment = VerticalAlignment.Top };
-        var title = Line(12.5, true);
-        var artist = Line(11.5, false, IslandBrushes.Dim);
-        var texts = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var art = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(Look.RadiusControl), Background = IslandBrushes.Faint, VerticalAlignment = VerticalAlignment.Center };
+        var note = IslandBrushes.Glyph(IslandGlyphs.Music, 18);
+        note.Foreground = IslandBrushes.Dim;
+        art.Child = note;
+        var title = Line(Look.Body, true);
+        var artist = Line(Look.Small, false, IslandBrushes.Dim);
+        var progress = new ThemedBar(4) { Margin = new Thickness(0, 7, 0, 0) };
+        var texts = new StackPanel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         texts.Children.Add(title);
         texts.Children.Add(artist);
-        var top = new DockPanel();
-        DockPanel.SetDock(art, Dock.Left);
-        top.Children.Add(art);
-        top.Children.Add(texts);
-        var play = Small(IslandGlyphs.Pause, NowPlaying.PlayPause, "Tocar/pausar", 14);
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, -30, -8, -6) };
-        controls.Children.Add(Small("\uE892", NowPlaying.Previous, "Anterior", 11));
+        texts.Children.Add(progress);
+        foreach (var e in new FrameworkElement[] { art, texts })
+        {
+            e.Cursor = Cursors.Hand;
+            e.MouseLeftButtonUp += (_, ev) => { ev.Handled = true; openTab(1); };
+        }
+        var play = Small(IslandGlyphs.Pause, NowPlaying.PlayPause, "Tocar/pausar", 18);
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, -6, 0) };
+        controls.Children.Add(Small("\uE892", NowPlaying.Previous, "Anterior", 13));
         controls.Children.Add(play);
-        controls.Children.Add(Small("\uE893", NowPlaying.Next, "Próxima", 11));
-        var body = new Grid();
-        body.Children.Add(top);
+        controls.Children.Add(Small("\uE893", NowPlaying.Next, "Próxima", 13));
+        var row = new DockPanel();
+        DockPanel.SetDock(art, Dock.Left);
+        DockPanel.SetDock(controls, Dock.Right);
+        row.Children.Add(art);
+        row.Children.Add(controls);
+        row.Children.Add(texts);
+        void Tick()
+        {
+            var t = NowPlaying.HasSession ? NowPlaying.Timeline() : null;
+            progress.Visibility = t != null ? Visibility.Visible : Visibility.Collapsed;
+            if (t is { } v) progress.Value = v.position / v.duration;
+        }
         void Update()
         {
             bool has = NowPlaying.HasSession;
             title.Text = has ? NowPlaying.Title : "Nada tocando";
             artist.Text = has ? NowPlaying.Artist : "Toque algo no Spotify, YouTube…";
             art.Background = NowPlaying.Art is { } img ? new ImageBrush(img) { Stretch = Stretch.UniformToFill } : IslandBrushes.Faint;
+            note.Visibility = NowPlaying.Art == null ? Visibility.Visible : Visibility.Collapsed;
             ((TextBlock)play.Child).Text = NowPlaying.Playing ? IslandGlyphs.Pause : ExtraGlyphs.Play;
             controls.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+            Tick();
         }
-        // Controls under the texts, to the right of the cover.
-        var stack = new DockPanel();
-        DockPanel.SetDock(controls, Dock.Bottom);
-        controls.Margin = new Thickness(0, 0, -8, -8);
-        stack.Children.Add(controls);
-        stack.Children.Add(body);
         Update();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) => Tick();
+        While(timer.Start, timer.Stop);
         While(() => NowPlaying.Changed += Update, () => NowPlaying.Changed -= Update);
-        return Card(IslandGlyphs.Music, "Música", 1, stack);
+        return new Border { Child = row, Margin = new Thickness(Gap), Padding = new Thickness(12), CornerRadius = new CornerRadius(Look.RadiusCard), Background = IslandBrushes.Card };
     }
 
     private Border Calendar()
     {
-        // The weekday in red like macOS, or in the accent when one is chosen.
-        bool plain = IslandTheme.Accent == IslandTheme.Ink;
-        var weekday = Line(12, true, plain ? IslandBrushes.Red : IslandBrushes.Accent);
-        var day = new TextBlock { FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), FontWeight = FontWeights.Bold, FontSize = 34, Margin = new Thickness(0, -4, 0, -6) };
-        var month = Line(11.5, false, IslandBrushes.Dim);
+        var weekday = Line(Look.Small, true, IslandTheme.Accent == Look.Accent ? IslandTheme.Brush(Look.AccentText) : IslandBrushes.Accent);
+        var day = new TextBlock { FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), FontWeight = FontWeights.Bold, FontSize = Look.Display, Margin = new Thickness(0, -4, 0, -6) };
+        var month = Line(Look.Small, false, IslandBrushes.Dim);
         var s = new StackPanel();
         s.Children.Add(weekday);
         s.Children.Add(day);
@@ -409,77 +462,92 @@ internal sealed class HomeView : UniformGrid
         return Card(IslandGlyphs.Calendar, "Calendário", 2, s);
     }
 
-    private const double TrackWidth = CardW - 28 - 30 - 34 - 8;
-
-    private Border Stats()
+    /// <summary>Level bar whose filled part is a share of the width it gets (no width to compute).</summary>
+    private sealed class Meter : Grid
     {
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
-        var bars = new Border[3];
-        var values = new TextBlock[3];
-        var temps = new TextBlock[3];
-        // CPU temperature needs a kernel driver (admin): only the GPU's is shown.
+        private readonly ColumnDefinition full = new(), rest = new();
+
+        public Meter(Brush brush)
+        {
+            Height = 4;
+            VerticalAlignment = VerticalAlignment.Center;
+            ColumnDefinitions.Add(full);
+            ColumnDefinitions.Add(rest);
+            var track = new Border { CornerRadius = new CornerRadius(2), Background = IslandBrushes.Faint };
+            SetColumnSpan(track, 2);
+            Children.Add(track);
+            Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = brush });
+            Value = 0;
+        }
+
+        /// <summary>0–1.</summary>
+        public double Value
+        {
+            set
+            {
+                double v = Math.Clamp(value, 0, 1);
+                full.Width = new GridLength(v, GridUnitType.Star);
+                rest.Width = new GridLength(1 - v, GridUnitType.Star);
+            }
+        }
+    }
+
+    /// <summary>Label · bar · percent, the same columns for CPU, memory and batteries.</summary>
+    private static Grid MeterRow(FrameworkElement label, Meter meter, TextBlock value)
+    {
+        var g = new Grid { Height = 18 };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+        g.ColumnDefinitions.Add(new ColumnDefinition());
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
+        value.HorizontalAlignment = HorizontalAlignment.Right;
+        SetColumn(meter, 1);
+        SetColumn(value, 2);
+        g.Children.Add(label);
+        g.Children.Add(meter);
+        g.Children.Add(value);
+        return g;
+    }
+
+    private Border Stats(bool batteries)
+    {
+        var rows = new StackPanel();
         string[] names = { "CPU", "GPU", "RAM" };
+        var meters = new Meter[3];
+        var values = new TextBlock[3];
         for (int i = 0; i < 3; i++)
         {
-            temps[i] = Line(10.5, false, IslandBrushes.Dim);
-            temps[i].HorizontalAlignment = HorizontalAlignment.Right;
-            Grid.SetRow(temps[i], i);
-            Grid.SetColumn(temps[i], 3);
-            grid.Children.Add(temps[i]);
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(15) });
-            var n = Line(10.5, false, IslandBrushes.Dim);
+            var n = Line(Look.Small, false, IslandBrushes.Dim);
             n.Text = names[i];
-            Grid.SetRow(n, i);
-            grid.Children.Add(n);
-            var track = new Grid { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 6, 0) };
-            track.Children.Add(new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = IslandBrushes.Faint });
-            bars[i] = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = IslandBrushes.Accent, HorizontalAlignment = HorizontalAlignment.Left };
-            track.Children.Add(bars[i]);
-            Grid.SetRow(track, i);
-            Grid.SetColumn(track, 1);
-            grid.Children.Add(track);
-            values[i] = Line(10.5);
-            values[i].HorizontalAlignment = HorizontalAlignment.Right;
-            Grid.SetRow(values[i], i);
-            Grid.SetColumn(values[i], 2);
-            grid.Children.Add(values[i]);
+            rows.Children.Add(MeterRow(n, meters[i] = new Meter(IslandBrushes.Accent), values[i] = Line(Look.Small)));
         }
-        var net = Line(10.5, false, IslandBrushes.Dim);
-        net.Margin = new Thickness(0, 2, 0, 0);
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(16) });
-        Grid.SetRow(net, 3);
-        Grid.SetColumnSpan(net, 4);
-        grid.Children.Add(net);
+        if (batteries) rows.Children.Add(BatteryRows());
         void Update()
         {
             double?[] v = { SystemStats.Cpu, SystemStats.Gpu, SystemStats.Memory };
             for (int i = 0; i < 3; i++)
             {
-                double w = TrackWidth + 2 - 28; // value column 2 px narrower, plus the 28 px temperature column
-                bars[i].Width = Math.Max(4, w * (v[i] ?? 0));
+                meters[i].Value = v[i] ?? 0;
                 values[i].Text = v[i] is double d ? $"{d * 100:0}%" : "–";
             }
-            temps[1].Text = SystemStats.GpuTemp is double t ? $"{t:0}°" : "";
-            // Hotter GPU, warmer color: orange from 80 °C, red from 90 °C.
-            temps[1].Foreground = SystemStats.GpuTemp switch { >= 90 => IslandBrushes.Red, >= 80 => IslandBrushes.Orange, _ => IslandBrushes.Dim };
+            // CPU temperature needs a kernel driver (admin), so only the GPU's is known. It takes the place of the
+            // percentage when it matters: orange from 80 °C, red from 90 °C.
+            bool hot = SystemStats.GpuTemp >= 80;
+            if (hot) values[1].Text = $"{SystemStats.GpuTemp:0} °C";
+            values[1].Foreground = SystemStats.GpuTemp >= 90 ? IslandBrushes.Red : hot ? IslandBrushes.Orange : IslandTheme.InkBrush;
             var tip = $"Memória: {SystemStats.MemoryUsed / 1e9:0.0} de {SystemStats.MemoryTotal / 1e9:0.0} GB";
             if (SystemStats.GpuMemory > 0) tip += $"\nMemória de vídeo em uso: {SystemStats.GpuMemory / 1e9:0.0} GB";
             if (SystemStats.GpuTemp != null) tip += $"\nGPU: {SystemStats.GpuTemp:0} °C · ventoinha {(SystemStats.GpuFan > 0 ? $"{SystemStats.GpuFan} rpm" : "parada")}";
-            grid.ToolTip = tip;
-            net.Text = $"↓ {DownloadWatch.Rate(SystemStats.Down)}   ↑ {DownloadWatch.Rate(SystemStats.Up)}";
+            tip += $"\nRede: ↓ {DownloadWatch.Rate(SystemStats.Down)}   ↑ {DownloadWatch.Rate(SystemStats.Up)}";
+            rows.ToolTip = tip;
         }
         While(() => SystemStats.Subscribe(Update), () => SystemStats.Unsubscribe(Update));
-        return Card("\uE9D9", "Sistema", null, grid);
+        return Card("\uE9D9", "Sistema", null, rows);
     }
 
     private Border TimerCard()
     {
         var host = new ContentControl();
-        var big = new TextBlock { FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), FontWeight = FontWeights.Bold, FontSize = 28, VerticalAlignment = VerticalAlignment.Center };
+        var big = new TextBlock { FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), FontWeight = FontWeights.Bold, FontSize = Look.Display, VerticalAlignment = VerticalAlignment.Center };
         bool? shown = null;
         void Update()
         {
@@ -503,7 +571,7 @@ internal sealed class HomeView : UniformGrid
                     var quick = new UniformGrid { Columns = 3, Margin = new Thickness(-3, 4, -3, 0), VerticalAlignment = VerticalAlignment.Top };
                     foreach (var m in new[] { 5, 10, 25 })
                     {
-                        var b = IslandBrushes.Button(new TextBlock { Text = $"{m} min", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center }, () => IslandTimer.Start(TimeSpan.FromMinutes(m)), null, 11, new Thickness(0, 7, 0, 8));
+                        var b = IslandBrushes.Button(new TextBlock { Text = $"{m} min", FontSize = Look.Small, HorizontalAlignment = HorizontalAlignment.Center }, () => IslandTimer.Start(TimeSpan.FromMinutes(m)), null, 11, new Thickness(0, 7, 0, 8));
                         b.Margin = new Thickness(3);
                         quick.Children.Add(b);
                     }
@@ -519,56 +587,39 @@ internal sealed class HomeView : UniformGrid
     }
 
     /// <summary>Mouse and headset batteries: glyph, bar, percent (green while charging, orange when low).</summary>
-    private Border Batteries()
+    private StackPanel BatteryRows()
     {
-        var rows = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var rows = new StackPanel();
         void Update()
         {
             rows.Children.Clear();
             foreach (var p in Peripherals.Items.OrderBy(x => x.Name))
             {
-                var grid = new Grid { Margin = new Thickness(0, 2, 0, 4), ToolTip = p.Asleep ? $"{p.Name}: desligado ou dormindo (último valor)" : p.Charging ? $"{p.Name}: carregando" : p.Name };
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
-                grid.ColumnDefinitions.Add(new ColumnDefinition());
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
-                var g = IslandBrushes.Glyph(p.Glyph, 14);
+                var g = IslandBrushes.Glyph(p.Glyph, 13);
                 g.HorizontalAlignment = HorizontalAlignment.Left;
-                grid.Children.Add(g);
-                double level = (p.Level ?? 0) / 100.0;
-                var color = p.Charging ? IslandBrushes.Green : p.Level <= 20 ? IslandBrushes.Orange : IslandBrushes.Accent;
-                var track = new Grid { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-                track.Children.Add(new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = IslandBrushes.Faint });
-                track.Children.Add(new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = color, HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(6, (CardW - 28 - 24 - 40 - 8) * level) });
-                Grid.SetColumn(track, 1);
-                grid.Children.Add(track);
-                var pct = Line(12, true);
+                g.Foreground = IslandBrushes.Dim;
+                var meter = new Meter(p.Charging ? IslandBrushes.Green : p.Level <= 20 ? IslandBrushes.Orange : IslandBrushes.Accent) { Value = (p.Level ?? 0) / 100.0 };
+                var pct = Line(Look.Small);
                 pct.Text = p.Level is int l ? $"{l}%" : "—";
-                pct.HorizontalAlignment = HorizontalAlignment.Right;
-                Grid.SetColumn(pct, 2);
-                grid.Children.Add(pct);
+                var row = MeterRow(g, meter, pct);
                 // Asleep, or quiet for a while (the mouse only reports while in use): last known value, dimmed.
                 bool stale = p.Asleep || DateTime.Now - p.Seen > TimeSpan.FromMinutes(3);
-                grid.Opacity = stale ? 0.45 : 1;
-                if (stale && !p.Asleep) grid.ToolTip = $"{p.Name}: parado, último valor às {p.Seen:HH:mm}";
-                rows.Children.Add(grid);
-            }
-            if (rows.Children.Count == 0)
-            {
-                var t = Line(11.5, false, IslandBrushes.Dim);
-                t.Text = "Nenhum mouse ou headset sem fio encontrado";
-                t.TextWrapping = TextWrapping.Wrap;
-                rows.Children.Add(t);
+                row.Opacity = stale ? 0.45 : 1;
+                row.ToolTip = p.Asleep ? $"{p.Name}: desligado ou dormindo (último valor)"
+                    : stale ? $"{p.Name}: parado, último valor às {p.Seen:HH:mm}"
+                    : p.Charging ? $"{p.Name}: carregando" : $"Bateria: {p.Name}";
+                rows.Children.Add(row);
             }
         }
         Update();
         While(() => Peripherals.Changed += Update, () => Peripherals.Changed -= Update);
-        return Card("", "Baterias", null, rows);
+        return rows;
     }
 
     private Border Downloads()
     {
-        var name = Line(12.5, true);
-        var detail = Line(11.5, false, IslandBrushes.Dim);
+        var name = Line(Look.Body, true);
+        var detail = Line(Look.Small, false, IslandBrushes.Dim);
         var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         s.Children.Add(name);
         s.Children.Add(detail);
@@ -612,7 +663,7 @@ internal sealed class HomeView : UniformGrid
             {
                 string text = e.Files != null ? string.Join(", ", e.Files.Select(f => Path.GetFileName(f.TrimEnd('\\'))))
                     : e.Image != null ? "Imagem" : string.Join(" ", (e.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-                var row = new Border { Child = Line(12), Padding = new Thickness(8, 4, 8, 5), Margin = new Thickness(-8, 0, -8, 1), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Copiar de novo" };
+                var row = new Border { Child = Line(Look.Small), Padding = new Thickness(8, 4, 8, 5), Margin = new Thickness(-8, 0, -8, 1), CornerRadius = new CornerRadius(Look.RadiusControl), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Copiar de novo" };
                 ((TextBlock)row.Child).Text = text;
                 row.MouseEnter += (_, _) => row.Background = IslandBrushes.Card;
                 row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
@@ -625,7 +676,7 @@ internal sealed class HomeView : UniformGrid
                 };
                 s.Children.Add(row);
             }
-            if (s.Children.Count == 0) { var t = Line(11.5, false, IslandBrushes.Dim); t.Text = "O que você copiar aparece aqui"; s.Children.Add(t); }
+            if (s.Children.Count == 0) { var t = Line(Look.Small, false, IslandBrushes.Dim); t.Text = "O que você copiar aparece aqui"; s.Children.Add(t); }
         }
         Update();
         While(() => ClipboardHistory.Changed += Update, () => ClipboardHistory.Changed -= Update);

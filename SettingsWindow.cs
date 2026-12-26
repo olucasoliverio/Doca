@@ -22,7 +22,6 @@ internal sealed class SettingsWindow : Window
 {
     private static SettingsWindow? open;
     private const string IconFont = "Segoe Fluent Icons, Segoe MDL2 Assets";
-    private const string LogoData = "M0,0 H6.6 V6.6 H0 Z M7.4,0 H14 V6.6 H7.4 Z M0,7.4 H6.6 V14 H0 Z M7.4,7.4 H14 V14 H7.4 Z";
 
     private readonly DocaConfig cfg;
     private readonly ContentControl page = new();
@@ -54,6 +53,7 @@ internal sealed class SettingsWindow : Window
         this.cfg = cfg;
         ThemeMode = ThemeMode.Dark;
 #pragma warning restore WPF0001
+        Look.ApplyAccent(Resources, Look.Accent);
         Title = "Preferências do Doca";
         Width = 920;
         Height = 660;
@@ -121,22 +121,22 @@ internal sealed class SettingsWindow : Window
         g.ColumnDefinitions.Add(new ColumnDefinition());
         g.Children.Add(LogoTile(36, 9));
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-        text.Children.Add(new TextBlock { Text = "Doca", FontSize = 16, FontWeight = FontWeights.SemiBold });
-        text.Children.Add(new TextBlock { Text = $"Preferências · {version}", FontSize = 11.5, Opacity = 0.55 });
+        text.Children.Add(new TextBlock { Text = "Doca", FontSize = Look.Title, FontWeight = FontWeights.SemiBold });
+        text.Children.Add(new TextBlock { Text = $"Preferências · {version}", FontSize = Look.Small, Opacity = 0.55 });
         Grid.SetColumn(text, 1);
         g.Children.Add(text);
         return g;
     }
 
-    /// <summary>The ⊞ logo on a blue→violet squircle (sidebar header and Sobre).</summary>
+    /// <summary>Doca's mark on its accent (sidebar header and Sobre), same as the icon.</summary>
     private static Border LogoTile(double size, double radius) => new()
     {
         Width = size, Height = size, CornerRadius = new CornerRadius(radius),
-        Background = Frozen(new LinearGradientBrush(C(0x4C9BFF), C(0x8A4DFF), 45)),
+        Background = Look.AccentBrush,
         Child = new Path
         {
-            Data = Geometry.Parse(LogoData), Fill = Brushes.White, Stretch = Stretch.Uniform,
-            Width = size * 0.42, Height = size * 0.42, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Data = Geometry.Parse(Look.Logo), Fill = Brushes.White, Stretch = Stretch.Uniform,
+            Width = size * 0.64, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         },
     };
 
@@ -164,7 +164,7 @@ internal sealed class SettingsWindow : Window
         {
             this.title = title;
             this.click = click;
-            CornerRadius = new CornerRadius(7);
+            CornerRadius = new CornerRadius(Look.RadiusControl);
             Padding = new Thickness(8, 6, 8, 6);
             Margin = new Thickness(0, 1, 0, 1);
             Background = Brushes.Transparent;
@@ -180,7 +180,7 @@ internal sealed class SettingsWindow : Window
             marker.SetResourceReference(BackgroundProperty, "AccentFillColorDefaultBrush");
             g.Children.Add(marker);
             g.Children.Add(IconTile(glyph, from, to));
-            var text = new TextBlock { Text = title, FontSize = 13.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(11, 0, 0, 0) };
+            var text = new TextBlock { Text = title, FontSize = Look.Body, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(11, 0, 0, 0) };
             Grid.SetColumn(text, 1);
             g.Children.Add(text);
             Child = g;
@@ -422,7 +422,7 @@ internal sealed class SettingsWindow : Window
             StackedRow("Cor de destaque", "Sliders, barras de progresso e a aba selecionada.", accentName, accents));
     }
 
-    private static TextBlock SideLabel() => new() { FontSize = 12.5, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Top };
+    private static TextBlock SideLabel() => new() { FontSize = Look.Body, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Top };
 
     /// <summary>A color circle; the selected one gets an accent ring.</summary>
     private static FrameworkElement Swatch(string name, Brush fill, UIElement? inner, bool selected, Action pick)
@@ -450,7 +450,7 @@ internal sealed class SettingsWindow : Window
         void Fill()
         {
             list.Children.Clear();
-            list.Children.Add(Row("Abas do painel", "Quais aparecem no topo do painel e em que ordem. A rodinha passa por elas nessa ordem.", null));
+            list.Children.Add(Row("Abas do painel", "As quatro primeiras ficam à vista no topo do painel; as outras, em Mais. A rodinha passa por todas, nessa ordem.", null));
             var visible = cfg.IslandTabs.Where(AllTabs.Contains).Distinct().ToList();
             var all = visible.Concat(AllTabs.Except(visible)).ToList();
             for (int i = 0; i < all.Count; i++)
@@ -511,7 +511,7 @@ internal sealed class SettingsWindow : Window
     /// <summary>Which widgets the panel's Início tab shows (kept in this order).</summary>
     private UIElement[] WidgetToggles()
     {
-        var rows = new List<UIElement> { Row("Widgets do Início", "A primeira aba do painel mostra estes cartões, dois por linha.", null) };
+        var rows = new List<UIElement> { Row("Widgets do Início", "Os cartões da primeira aba do painel. Baterias entra no cartão Sistema; Downloads e Copiados só aparecem quando há algo neles.", null) };
         foreach (var w in AllWidgets)
             rows.Add(Toggle(w, null, () => cfg.IslandWidgets.Contains(w), v =>
             {
@@ -623,7 +623,7 @@ internal sealed class SettingsWindow : Window
                 Shell.RequestIcon(p.IconSource, s => img.Source = s);
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 3, 2, 3) };
                 row.Children.Add(img);
-                row.Children.Add(new TextBlock { Text = p.DisplayName, VerticalAlignment = VerticalAlignment.Center, FontSize = 14 });
+                row.Children.Add(new TextBlock { Text = p.DisplayName, VerticalAlignment = VerticalAlignment.Center, FontSize = Look.Body });
                 list.Items.Add(new ListBoxItem { Content = row, Tag = p });
             }
             if (cfg.Pinned.Count == 0)
@@ -686,7 +686,7 @@ internal sealed class SettingsWindow : Window
         logo.HorizontalAlignment = HorizontalAlignment.Center;
         logo.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Direction = 270, Opacity = 0.45, Color = C(0x3A2A90) };
         hero.Children.Add(logo);
-        hero.Children.Add(new TextBlock { Text = "Doca", FontSize = 24, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 2) });
+        hero.Children.Add(new TextBlock { Text = "Doca", FontSize = Look.Large, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 2) });
         hero.Children.Add(new TextBlock { Text = $"Versão {version}", Opacity = 0.6, HorizontalAlignment = HorizontalAlignment.Center });
         hero.Children.Add(new TextBlock { Text = "Dock e barra de menu estilo macOS para Windows", Opacity = 0.6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) });
 
@@ -715,8 +715,8 @@ internal sealed class SettingsWindow : Window
     {
         // Stretch (not Left): pages whose cards have short rows (Sobre, Apps fixados) still fill the width.
         var s = new StackPanel { Margin = new Thickness(36, 26, 36, 32), MaxWidth = 780 };
-        s.Children.Add(new TextBlock { Text = title, FontSize = 28, FontWeight = FontWeights.SemiBold });
-        s.Children.Add(new TextBlock { Text = subtitle, FontSize = 13, Opacity = 0.6, Margin = new Thickness(0, 4, 0, 6), TextWrapping = TextWrapping.Wrap });
+        s.Children.Add(new TextBlock { Text = title, FontSize = Look.Display, FontWeight = FontWeights.SemiBold });
+        s.Children.Add(new TextBlock { Text = subtitle, FontSize = Look.Body, Opacity = 0.6, Margin = new Thickness(0, 4, 0, 6), TextWrapping = TextWrapping.Wrap });
         s.Children.Add(body);
         return new ScrollViewer { Content = s, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
@@ -731,7 +731,7 @@ internal sealed class SettingsWindow : Window
     /// <summary>Small title above a group of cards.</summary>
     private static TextBlock Section(string title) => new()
     {
-        Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold, Opacity = 0.75, Margin = new Thickness(2, 18, 0, 8),
+        Text = title, FontSize = Look.Body, FontWeight = FontWeights.SemiBold, Opacity = 0.75, Margin = new Thickness(2, 18, 0, 8),
     };
 
     private static Border Separator() => new() { Height = 1, Background = White(0x14), Margin = new Thickness(0) };
@@ -750,7 +750,7 @@ internal sealed class SettingsWindow : Window
             Background = White(0x0D),
             BorderBrush = White(0x14),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(Look.RadiusCard),
             Padding = new Thickness(18, 2, 18, 2),
             Margin = new Thickness(0, 0, 0, 8),
         };
@@ -771,16 +771,16 @@ internal sealed class SettingsWindow : Window
         return new Border
         {
             Child = g, Background = White(0x08), BorderBrush = White(0x12), BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 16, 12), Margin = new Thickness(0, 16, 0, 8),
+            CornerRadius = new CornerRadius(Look.RadiusCard), Padding = new Thickness(16, 12, 16, 12), Margin = new Thickness(0, 16, 0, 8),
         };
     }
 
     private static StackPanel RowText(string title, string? description)
     {
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 20, 0) };
-        text.Children.Add(new TextBlock { Text = title, FontSize = 14 });
+        text.Children.Add(new TextBlock { Text = title, FontSize = Look.Body });
         if (!string.IsNullOrEmpty(description))
-            text.Children.Add(new TextBlock { Text = description, FontSize = 12, Opacity = 0.6, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0), LineHeight = 17 });
+            text.Children.Add(new TextBlock { Text = description, FontSize = Look.Small, Opacity = 0.6, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0), LineHeight = 17 });
         return text;
     }
 
@@ -831,7 +831,7 @@ internal sealed class SettingsWindow : Window
 
     private static Grid SliderRow(string title, double min, double max, Func<double> get, Action<double> set, Func<double, string> format)
     {
-        var value = new TextBlock { Width = 56, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7, FontSize = 13 };
+        var value = new TextBlock { Width = 56, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7, FontSize = Look.Body };
         var slider = new Slider { Minimum = min, Maximum = max, Value = get(), Width = 220, VerticalAlignment = VerticalAlignment.Center };
         value.Text = format(slider.Value);
 

@@ -574,7 +574,7 @@ internal static class IslandBrushes
     public static Brush Dim => IslandTheme.InkA(IslandTheme.Light ? (byte)0xA6 : (byte)0x99);
     public static Brush Faint => IslandTheme.InkA(IslandTheme.Light ? (byte)0x22 : (byte)0x30);
     public static readonly Brush Orange = F(Color.FromRgb(0xFF, 0x9F, 0x0A));
-    public static readonly Brush Red = F(Color.FromRgb(0xFF, 0x45, 0x3A));
+    public static readonly Brush Red = Look.RedBrush;
     public static readonly Brush Green = F(Color.FromRgb(0x30, 0xD1, 0x58));
 
     /// <summary>Island accent (the theme's, or the one chosen in Preferências): sliders, bars, selected tab.</summary>
@@ -677,7 +677,7 @@ internal sealed class ShelfView : StackPanel
     {
         var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         s.Children.Add(new TextBlock { Text = ExtraGlyphs.Folder, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 22, Opacity = 0.6, HorizontalAlignment = HorizontalAlignment.Center });
-        s.Children.Add(new TextBlock { Text = "Arraste arquivos até a ilha para guardá-los aqui", FontSize = 12, Opacity = 0.6, Margin = new Thickness(0, 8, 0, 0) });
+        s.Children.Add(new TextBlock { Text = "Arraste arquivos até a ilha para guardá-los aqui", FontSize = Look.Small, Opacity = 0.6, Margin = new Thickness(0, 8, 0, 0) });
         return s;
     }
 
@@ -687,7 +687,7 @@ internal sealed class ShelfView : StackPanel
         Shell.RequestIcon(path, img => icon.Source = img, 64);
         var name = new TextBlock
         {
-            Text = Path.GetFileName(path.TrimEnd('\\')), FontSize = 11, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+            Text = Path.GetFileName(path.TrimEnd('\\')), FontSize = Look.Small, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
             TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 30, Margin = new Thickness(0, 6, 0, 0),
         };
         var stack = new StackPanel();
@@ -707,7 +707,7 @@ internal sealed class ShelfView : StackPanel
         var tile = new Border
         {
             Child = layered, Width = 94, Padding = new Thickness(6, 10, 6, 8), Margin = new Thickness(0, 0, 9, 9),
-            CornerRadius = new CornerRadius(14), Background = IslandBrushes.Card, ToolTip = path, Cursor = Cursors.Hand,
+            CornerRadius = new CornerRadius(Look.RadiusCard), Background = IslandBrushes.Card, ToolTip = path, Cursor = Cursors.Hand,
             BorderThickness = new Thickness(1.5), BorderBrush = isSelected ? IslandBrushes.Accent : Brushes.Transparent,
         };
         tile.MouseEnter += (_, _) => tile.Background = IslandBrushes.Faint;
@@ -852,7 +852,7 @@ internal sealed class ClipboardView : StackPanel
         if (e.Thumb != null)
             content = new Border
             {
-                CornerRadius = new CornerRadius(6), Height = Math.Min(90, e.Thumb.PixelHeight), HorizontalAlignment = HorizontalAlignment.Left, ClipToBounds = true,
+                CornerRadius = new CornerRadius(Look.RadiusSmall), Height = Math.Min(90, e.Thumb.PixelHeight), HorizontalAlignment = HorizontalAlignment.Left, ClipToBounds = true,
                 Width = Math.Min(90, e.Thumb.PixelHeight) * e.Thumb.PixelWidth / Math.Max(1, e.Thumb.PixelHeight),
                 Background = new ImageBrush(e.Thumb) { Stretch = Stretch.UniformToFill },
             };
@@ -861,7 +861,7 @@ internal sealed class ClipboardView : StackPanel
             string text = e.Files != null
                 ? string.Join(", ", e.Files.Select(f => Path.GetFileName(f.TrimEnd('\\'))))
                 : string.Join(" ", (e.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            content = new TextBlock { Text = text, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 36, VerticalAlignment = VerticalAlignment.Center };
+            content = new TextBlock { Text = text, FontSize = Look.Body, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 36, VerticalAlignment = VerticalAlignment.Center };
         }
         Grid.SetColumn((FrameworkElement)content, 1);
         grid.Children.Add(content);
@@ -876,7 +876,7 @@ internal sealed class ClipboardView : StackPanel
         Grid.SetColumn(actions, 2);
         grid.Children.Add(actions);
 
-        var row = new Border { Child = grid, Padding = new Thickness(6, 8, 6, 8), Margin = new Thickness(0, 0, 0, 4), CornerRadius = new CornerRadius(12), Background = IslandBrushes.Card, Cursor = Cursors.Hand };
+        var row = new Border { Child = grid, Padding = new Thickness(6, 8, 6, 8), Margin = new Thickness(0, 0, 0, 4), CornerRadius = new CornerRadius(Look.RadiusCard), Background = IslandBrushes.Card, Cursor = Cursors.Hand };
         row.MouseEnter += (_, _) => { row.Background = IslandBrushes.Faint; actions.Visibility = Visibility.Visible; };
         row.MouseLeave += (_, _) => { row.Background = IslandBrushes.Card; actions.Visibility = Visibility.Hidden; };
         // Click copies it again; dragging drops it straight into another app (text, image or files).
@@ -943,7 +943,7 @@ internal sealed class TimerView : StackPanel
     private static readonly int[] presets = { 1, 3, 5, 10, 15, 20, 25, 30, 45, 60 };
     private readonly TextBlock big = new()
     {
-        FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), FontWeight = FontWeights.Bold, FontSize = 44,
+        FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), FontWeight = FontWeights.Bold, FontSize = Look.Display,
         HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8),
     };
     private ThemedBar fill = new() { Width = 300 };
@@ -965,7 +965,7 @@ internal sealed class TimerView : StackPanel
             var grid = new UniformGrid { Columns = 5, Margin = new Thickness(-3, 8, -3, 0) };
             foreach (var m in presets)
             {
-                var label = new TextBlock { Text = m == 60 ? "1 h" : $"{m} min", FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center };
+                var label = new TextBlock { Text = m == 60 ? "1 h" : $"{m} min", FontSize = Look.Body, HorizontalAlignment = HorizontalAlignment.Center };
                 var b = IslandBrushes.Button(label, () => IslandTimer.Start(TimeSpan.FromMinutes(m)), null, 12, new Thickness(0, 10, 0, 11));
                 b.Margin = new Thickness(3);
                 grid.Children.Add(b);

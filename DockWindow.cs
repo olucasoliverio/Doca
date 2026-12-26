@@ -96,14 +96,14 @@ internal sealed class DockWindow : Window
     private static readonly Brush labelFill = Frozen(new SolidColorBrush(Color.FromArgb(0xF0, 0x2A, 0x2A, 0x2E)));
     private static readonly Pen labelStroke = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF))), 1));
     private static readonly Brush placeholder = Frozen(new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush badgeFill = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0x3B, 0x30)));
+    private static readonly Brush badgeFill = Look.RedBrush;
     private static readonly Pen badgeStroke = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb(0xC0, 0x1E, 0x1E, 0x22))), 1.5));
     private static readonly Brush progressTrack = Frozen(new SolidColorBrush(Color.FromArgb(0xC8, 0x1E, 0x1E, 0x22)));
     private static readonly Pen progressStroke = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF))), 1));
-    private static readonly Brush progressNormal = Frozen(new SolidColorBrush(Color.FromRgb(0x0A, 0x84, 0xFF)));
+    private static readonly Brush progressNormal = Look.AccentBrush;
     private static readonly Brush progressPaused = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0xD6, 0x0A)));
-    private static readonly Brush progressError = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0x45, 0x3A)));
-    private static readonly Brush progressBusy = Frozen(new SolidColorBrush(Color.FromArgb(0x70, 0x0A, 0x84, 0xFF)));
+    private static readonly Brush progressError = Look.RedBrush;
+    private static readonly Brush progressBusy = Frozen(new SolidColorBrush(Color.FromArgb(0x70, Look.Accent.R, Look.Accent.G, Look.Accent.B)));
 
     private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
 

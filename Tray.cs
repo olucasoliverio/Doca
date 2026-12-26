@@ -228,7 +228,7 @@ internal sealed class TrayIconsPanel : StackPanel
         chevron = new Border
         {
             Child = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center },
-            Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(1, 3, 1, 3), CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(1, 3, 1, 3), CornerRadius = new CornerRadius(Look.RadiusSmall),
             ToolTip = "Ícones da bandeja: recolher ou mostrar", Visibility = Visibility.Collapsed,
         };
         BarFx.Prepare(chevron);
@@ -360,7 +360,7 @@ internal sealed class TrayIconsPanel : StackPanel
         var b = new Border
         {
             Child = img, Tag = icon,
-            Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(1, 3, 1, 3), CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(1, 3, 1, 3), CornerRadius = new CornerRadius(Look.RadiusSmall),
             ToolTip = string.IsNullOrWhiteSpace(icon.Title) ? null : icon.Title,
         };
         BarFx.Prepare(b);
@@ -529,7 +529,7 @@ internal sealed class TrayOverflowFlyout : Flyout
         content.Children.Add(Caption(title));
         if (icons.Count == 0)
         {
-            content.Children.Add(new TextBlock { Text = empty, FontSize = 11, Opacity = 0.55, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 2, 4) });
+            content.Children.Add(new TextBlock { Text = empty, FontSize = Look.Small, Opacity = 0.55, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 2, 4) });
             return;
         }
         var grid = new WrapPanel();
@@ -557,8 +557,8 @@ internal sealed class TrayOverflowFlyout : Flyout
         var action = new Border
         {
             Child = new TextBlock { Text = actionGlyph, FontFamily = new FontFamily(IconFont), FontSize = 9, Foreground = Brushes.White },
-            Background = new SolidColorBrush(Color.FromRgb(0x0A, 0x63, 0xD9)),
-            CornerRadius = new CornerRadius(8), Padding = new Thickness(3),
+            Background = Look.AccentFillBrush,
+            CornerRadius = new CornerRadius(Look.RadiusControl), Padding = new Thickness(3),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
             Visibility = Visibility.Hidden, ToolTip = actionTip, Cursor = Cursors.Hand,
         };

@@ -14,16 +14,16 @@ namespace Doca;
 internal sealed class DocaDialog : Window
 {
     private const string IconFont = "Segoe Fluent Icons, Segoe MDL2 Assets";
-    private static readonly Color accent = Color.FromRgb(0x0A, 0x63, 0xD9);
+    private static readonly Color accent = Look.AccentFill;
     private static DocaDialog? current;
 
     /// <summary>Icon presets (glyph + gradient), so every call site looks the same.</summary>
     public sealed record Kind(string Glyph, Color Top, Color Bottom)
     {
-        public static readonly Kind Shutdown = new("", Color.FromRgb(0xFF, 0x6B, 0x63), Color.FromRgb(0xD9, 0x32, 0x2B));
+        public static readonly Kind Shutdown = new("", Color.FromRgb(0xFF, 0x6B, 0x63), Look.Red);
         public static readonly Kind Restart = new("", Color.FromRgb(0xFF, 0xC1, 0x4D), Color.FromRgb(0xF0, 0x8A, 0x00));
-        public static readonly Kind SignOut = new("", Color.FromRgb(0x5A, 0xA8, 0xFF), Color.FromRgb(0x0A, 0x63, 0xD9));
-        public static readonly Kind Question = new("", Color.FromRgb(0x5A, 0xA8, 0xFF), Color.FromRgb(0x0A, 0x63, 0xD9));
+        public static readonly Kind SignOut = new("", Look.AccentText, Look.AccentFill);
+        public static readonly Kind Question = new("", Look.AccentText, Look.AccentFill);
         public static readonly Kind Info = new("", Color.FromRgb(0x8E, 0x8E, 0x93), Color.FromRgb(0x5A, 0x5A, 0x5F));
     }
 
@@ -88,13 +88,13 @@ internal sealed class DocaDialog : Window
         var display = new FontFamily("Segoe UI Variable Display, Segoe UI");
         var titleText = new TextBlock
         {
-            Text = title, FontFamily = display, FontSize = 15, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center,
+            Text = title, FontFamily = display, FontSize = Look.Title, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0),
         };
         TextOptions.SetTextFormattingMode(titleText, TextFormattingMode.Ideal);
         var messageText = new TextBlock
         {
-            Text = message, FontSize = 12.5, Opacity = 0.7, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+            Text = message, FontSize = Look.Body, Opacity = 0.7, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
             LineHeight = 17, Margin = new Thickness(0, 6, 0, 0), Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
         };
 
@@ -148,11 +148,11 @@ internal sealed class DocaDialog : Window
     {
         var b = new Border
         {
-            Height = 30, CornerRadius = new CornerRadius(7), Cursor = Cursors.Hand, Tag = primary,
+            Height = 30, CornerRadius = new CornerRadius(Look.RadiusControl), Cursor = Cursors.Hand, Tag = primary,
             BorderThickness = new Thickness(1.5),
             Child = new TextBlock
             {
-                Text = text, FontSize = 13, FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal,
+                Text = text, FontSize = Look.Body, FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(8, 0, 8, 1),
             },
@@ -178,12 +178,12 @@ internal sealed class DocaDialog : Window
             var b = buttons[i];
             bool primary = (bool)b.Tag;
             Color c = primary ? accent : Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF);
-            if (b == pressed) c = primary ? Color.FromRgb(0x08, 0x50, 0xB0) : Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF);
-            else if (b.IsMouseOver) c = primary ? Color.FromRgb(0x2A, 0x7A, 0xEB) : Color.FromArgb(0x42, 0xFF, 0xFF, 0xFF);
+            if (b == pressed) c = primary ? Look.AccentFillPressed : Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF);
+            else if (b.IsMouseOver) c = primary ? Look.AccentFillHover : Color.FromArgb(0x42, 0xFF, 0xFF, 0xFF);
             b.Background = new SolidColorBrush(c);
             // Keyboard focus ring: only drawn when it isn't on the default button, where it would be noise.
             b.BorderBrush = i == focused && !primary
-                ? new SolidColorBrush(Color.FromArgb(0xB0, 0x5A, 0xA8, 0xFF))
+                ? new SolidColorBrush(Look.AccentText)
                 : new SolidColorBrush(Color.FromArgb(primary ? (byte)0x30 : (byte)0x14, 0xFF, 0xFF, 0xFF));
         }
     }

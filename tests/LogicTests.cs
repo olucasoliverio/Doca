@@ -45,3 +45,29 @@ public class JumpListTests
     [InlineData(@"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\notepad.exe", "9b9cdc69c1c24e2b")]
     public void Finds_the_file_of_an_app(string appId, string file) => Assert.Equal(file, JumpLists.Hash(appId));
 }
+
+public class TabOrderTests
+{
+    [Fact]
+    public void The_old_default_order_becomes_the_new_one_once()
+    {
+        var cfg = new DocaConfig { IslandTabs = new(DocaConfig.OldDefaultTabs) };
+        cfg.RegroupTabs();
+        Assert.Equal(DocaConfig.DefaultTabs, cfg.IslandTabs);
+        // Put back by hand afterwards: it stays.
+        cfg.IslandTabs = new(DocaConfig.OldDefaultTabs);
+        cfg.RegroupTabs();
+        Assert.Equal(DocaConfig.OldDefaultTabs, cfg.IslandTabs);
+    }
+
+    [Fact]
+    public void An_order_chosen_by_hand_stays()
+    {
+        var cfg = new DocaConfig { IslandTabs = new() { "Música", "Início" } };
+        cfg.RegroupTabs();
+        Assert.Equal(new[] { "Música", "Início" }, cfg.IslandTabs);
+    }
+
+    [Fact]
+    public void No_tab_is_lost_in_the_new_order() => Assert.Equal(DocaConfig.OldDefaultTabs.Order(), DocaConfig.DefaultTabs.Order());
+}

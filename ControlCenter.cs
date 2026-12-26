@@ -198,7 +198,7 @@ internal sealed class ControlCenterFlyout : Flyout
     private readonly List<DdcMonitor> monitors = new();
     private readonly Slider volume = new() { Minimum = 0, Maximum = 100, IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock volumeGlyph;
-    private readonly TextBlock outputName = new() { FontSize = 11, Opacity = 0.55, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock outputName = new() { FontSize = Look.Small, Opacity = 0.55, TextTrimming = TextTrimming.CharacterEllipsis };
     private (Border tile, Border circle, TextBlock detail) wifi, bluetooth, dark;
     private bool updatingVolume;
 
@@ -215,7 +215,7 @@ internal sealed class ControlCenterFlyout : Flyout
         Body.Children.Add(tiles);
 
         Body.Children.Add(Section("Tela", displays));
-        displays.Children.Add(new TextBlock { Text = "Lendo os monitores…", FontSize = 12, Opacity = 0.55 });
+        displays.Children.Add(new TextBlock { Text = "Lendo os monitores…", FontSize = Look.Small, Opacity = 0.55 });
 
         volumeGlyph = Glyph("", 16);
         volumeGlyph.Width = 22;
@@ -273,7 +273,7 @@ internal sealed class ControlCenterFlyout : Flyout
         };
         var label = new StackPanel { Orientation = Orientation.Horizontal };
         label.Children.Add(Glyph("\uE72B", 12));
-        label.Children.Add(new TextBlock { Text = "Controles", FontSize = 12.5, Margin = new Thickness(7, 0, 0, 0), Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center });
+        label.Children.Add(new TextBlock { Text = "Controles", FontSize = Look.Body, Margin = new Thickness(7, 0, 0, 0), Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center });
         back.Content = label;
         back.Click += (_, _) => ClosePage();
         Body.Children.Clear();
@@ -296,9 +296,9 @@ internal sealed class ControlCenterFlyout : Flyout
     private Border Section(string? title, UIElement content)
     {
         var s = new StackPanel();
-        if (title != null) s.Children.Add(new TextBlock { Text = title, FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+        if (title != null) s.Children.Add(new TextBlock { Text = title, FontSize = Look.Small, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
         s.Children.Add(content);
-        return new Border { Child = s, Background = panel, CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(2, 8, 2, 0) };
+        return new Border { Child = s, Background = panel, CornerRadius = new CornerRadius(Look.RadiusCard), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(2, 8, 2, 0) };
     }
 
     private static Grid SliderRow(UIElement icon, Slider slider)
@@ -323,9 +323,9 @@ internal sealed class ControlCenterFlyout : Flyout
         ((TextBlock)circle.Child).HorizontalAlignment = HorizontalAlignment.Center;
         circle.MouseLeftButtonUp += (_, e) => { e.Handled = true; toggle(); };
 
-        var detail = new TextBlock { FontSize = 11, Opacity = 0.6, TextTrimming = TextTrimming.CharacterEllipsis };
+        var detail = new TextBlock { FontSize = Look.Small, Opacity = 0.6, TextTrimming = TextTrimming.CharacterEllipsis };
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 0, 0) };
-        texts.Children.Add(new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        texts.Children.Add(new TextBlock { Text = title, FontSize = Look.Body, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         texts.Children.Add(detail);
 
         var g = new Grid();
@@ -335,7 +335,7 @@ internal sealed class ControlCenterFlyout : Flyout
         Grid.SetColumn(texts, 1);
         g.Children.Add(texts);
 
-        var tile = new Border { Child = g, Background = tileOff, CornerRadius = new CornerRadius(12), Padding = new Thickness(9), Margin = new Thickness(2) };
+        var tile = new Border { Child = g, Background = tileOff, CornerRadius = new CornerRadius(Look.RadiusCard), Padding = new Thickness(9), Margin = new Thickness(2) };
         tile.MouseLeftButtonUp += (_, _) => (more ?? toggle)();
         tile.MouseEnter += (_, _) => tile.Background = RowHover;
         tile.MouseLeave += (_, _) => tile.Background = tileOff;
@@ -381,7 +381,7 @@ internal sealed class ControlCenterFlyout : Flyout
         displays.Children.Clear();
         if (monitors.Count == 0)
         {
-            displays.Children.Add(new TextBlock { Text = "Os monitores não aceitam controle de brilho (DDC/CI). Ele costuma ser ligado no menu do próprio monitor.", FontSize = 12, Opacity = 0.55, TextWrapping = TextWrapping.Wrap });
+            displays.Children.Add(new TextBlock { Text = "Os monitores não aceitam controle de brilho (DDC/CI). Ele costuma ser ligado no menu do próprio monitor.", FontSize = Look.Small, Opacity = 0.55, TextWrapping = TextWrapping.Wrap });
             return;
         }
         foreach (var m in monitors)
@@ -394,7 +394,7 @@ internal sealed class ControlCenterFlyout : Flyout
             };
             var sun = Glyph("", 16);
             if (monitors.Count > 1)
-                displays.Children.Add(new TextBlock { Text = m.Name, FontSize = 11, Opacity = 0.55, Margin = new Thickness(30, displays.Children.Count > 0 ? 6 : 0, 0, 0) });
+                displays.Children.Add(new TextBlock { Text = m.Name, FontSize = Look.Small, Opacity = 0.55, Margin = new Thickness(30, displays.Children.Count > 0 ? 6 : 0, 0, 0) });
             displays.Children.Add(SliderRow(sun, slider));
         }
     }

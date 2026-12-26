@@ -72,8 +72,9 @@ As preferências (`config.json`) são gravadas sem nunca deixar o arquivo pela m
 | `MenuBarWindow.cs` | Barra de menu e itens de status |
 | `BarFx.cs` | Destaque animado dos itens da barra, ícones monocromáticos da bandeja, equalizador da música |
 | `Island.cs` | Ilha dinâmica: entalhe no topo (relógio, música, avisos de volume, brilho, fones, Caps Lock) e o painel com abas |
-| `IslandWidgets.cs` | Aba Início da ilha: grade de widgets (música, calendário, sistema, timer, downloads, copiados) e o monitor de CPU/memória/disco/rede |
+| `IslandWidgets.cs` | Aba Início da ilha: música em cima e os outros cartões em pares (só os que têm algo a mostrar), e o monitor de CPU/GPU/memória/rede |
 | `Peripherals.cs` | Bateria do mouse Rapoo e do headset MCHOSE V9 PRO (receptores 2.4 GHz, protocolos HID dos fabricantes) |
+| `Look.cs` | Regras visuais do Doca inteiro: cor de destaque, vermelho, tamanhos de letra, cantos e o símbolo |
 | `Themes.cs` | Temas da ilha (escuros e claros) e a barra de progresso com o símbolo do tema |
 | `IslandMore.cs` | Mudo do microfone (Ctrl+Alt+M), Claude Code na ilha (`Doca.exe --claude`/`--notify` por pipe), atalhos rápidos (recorte, seletor de cor, modo de energia) |
 | `IslandExtras.cs` | Extras da ilha: prateleira de arquivos, histórico do que foi copiado, câmera/microfone em uso, downloads e timer |

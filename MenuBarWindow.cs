@@ -25,7 +25,7 @@ internal static class Ui
 
     /// <summary>Gray section title inside a menu (Jump List categories).</summary>
     public static MenuItem Header(string text) =>
-        new() { Header = text, IsEnabled = false, Focusable = false, FontSize = 11.5, FontWeight = FontWeights.SemiBold };
+        new() { Header = text, IsEnabled = false, Focusable = false, FontSize = Look.Small, FontWeight = FontWeights.SemiBold };
 
     public static string Shorten(string s, int max = 60) => s.Length > max ? s[..(max - 3)] + "…" : s;
 
@@ -108,7 +108,7 @@ internal sealed class MenuBarWindow : Window
     private int appMenusVersion;
     private IntPtr menusFor;
     private readonly TextBlock wifi = Glyph(""), volume = Glyph(""), battery = Glyph("");
-    private readonly TextBlock batteryPct = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 0, 0), FontSize = 12 };
+    private readonly TextBlock batteryPct = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 0, 0), FontSize = Look.Small };
     private readonly Border batteryItem, volumeItem, wifiItem, bluetoothItem;
     private readonly TextBlock bluetooth = Glyph("");
     private readonly TextBlock nowPlayingGlyph = new() { Text = "", FontFamily = new FontFamily(IconFont), FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
@@ -156,7 +156,7 @@ internal sealed class MenuBarWindow : Window
         Left = Top = -20000;
         Width = Height = 10;
         FontFamily = new FontFamily(cfg.Font);
-        FontSize = 13;
+        FontSize = Look.Body;
         Foreground = Brushes.White;
         // Ideal (unhinted) keeps the font's real shapes, closer to the macOS menu bar; Display looked thin and boxy.
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
@@ -164,8 +164,8 @@ internal sealed class MenuBarWindow : Window
 
         var logo = new Path
         {
-            Data = Geometry.Parse("M0,0 H6.6 V6.6 H0 Z M7.4,0 H14 V6.6 H7.4 Z M0,7.4 H6.6 V14 H0 Z M7.4,7.4 H14 V14 H7.4 Z"),
-            Fill = Brushes.White, Width = 13, Height = 13, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center,
+            Data = Geometry.Parse(Look.Logo),
+            Fill = Brushes.White, Width = 17, Height = 12, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center,
         };
 
         var left = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(10, 0, 0, 0) };
@@ -425,7 +425,7 @@ internal sealed class MenuBarWindow : Window
             Child = content,
             Padding = new Thickness(pad, 0, pad, 0),
             Margin = new Thickness(1, 3, 1, 3),
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(Look.RadiusSmall),
             ToolTip = tip,
         };
         BarFx.Prepare(b);

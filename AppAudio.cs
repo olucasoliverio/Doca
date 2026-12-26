@@ -44,7 +44,7 @@ internal sealed class AppMixer : StackPanel
         var header = new DockPanel { Margin = new Thickness(0, 10, 0, 2), Background = Brushes.Transparent, Cursor = Cursors.Hand, LastChildFill = false };
         DockPanel.SetDock(chevron, Dock.Right);
         header.Children.Add(chevron);
-        header.Children.Add(new TextBlock { Text = "Volume por app", FontSize = 11, Opacity = 0.55, VerticalAlignment = VerticalAlignment.Center });
+        header.Children.Add(new TextBlock { Text = "Volume por app", FontSize = Look.Small, Opacity = 0.55, VerticalAlignment = VerticalAlignment.Center });
         header.MouseEnter += (_, _) => chevron.Opacity = 1;
         header.MouseLeave += (_, _) => chevron.Opacity = 0.6;
         header.MouseLeftButtonUp += (_, e) => { e.Handled = true; expanded = !expanded; Apply(); };
@@ -123,7 +123,7 @@ internal sealed class AppMixer : StackPanel
         body.Children.Clear();
         rows.Clear();
         if (list.Count == 0)
-            body.Children.Add(new TextBlock { Text = "Nenhum app tocando agora.", FontSize = 11.5, Opacity = 0.55, Margin = new Thickness(0, 2, 0, 2) });
+            body.Children.Add(new TextBlock { Text = "Nenhum app tocando agora.", FontSize = Look.Small, Opacity = 0.55, Margin = new Thickness(0, 2, 0, 2) });
         foreach (var a in list)
         {
             var row = Build(a);
@@ -136,7 +136,7 @@ internal sealed class AppMixer : StackPanel
             var more = new TextBlock
             {
                 Text = showAll ? "Mostrar só os que tocam" : hidden == 1 ? "Mostrar mais 1 app" : $"Mostrar mais {hidden} apps",
-                FontSize = 11, Opacity = 0.55, Margin = new Thickness(30, 4, 0, 2), Cursor = Cursors.Hand, Background = Brushes.Transparent,
+                FontSize = Look.Small, Opacity = 0.55, Margin = new Thickness(30, 4, 0, 2), Cursor = Cursors.Hand, Background = Brushes.Transparent,
                 ToolTip = "Apps que abriram o áudio mas não estão tocando (launchers, Steam…)",
             };
             more.MouseEnter += (_, _) => more.Opacity = 0.9;
