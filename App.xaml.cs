@@ -226,6 +226,9 @@ public partial class App : Application
         try { File.AppendAllLines(Path.Combine(DocaConfig.Dir, "diag.txt"), lines); } catch { }
     }
 
+    /// <summary>Open apps and their windows (Spotlight).</summary>
+    internal static IReadOnlyList<RunningApp> RunningApps => (Current as App)?.tracker?.Apps ?? [];
+
     public static void ShowSettings() => SettingsWindow.ShowSingle(((App)Current).cfg!);
 
     protected override void OnExit(ExitEventArgs e)

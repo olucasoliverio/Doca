@@ -7,15 +7,25 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Doca;
 
 /// <summary>One Spotlight result. Id is stable across sessions (usage counts are keyed by it).</summary>
-internal sealed record SpotlightItem(string Id, string Name, string Detail, string? IconSource, string? Glyph, string Keywords, Action Run);
+internal sealed record SpotlightItem(string Id, string Name, string Detail, string? IconSource, string? Glyph, string Keywords, Action Run)
+{
+    /// <summary>What Enter does, shown on the selected row.</summary>
+    public string Verb { get; init; } = "Enter abre";
+    /// <summary>Whether opening it counts as a habit. Windows, files and copied text don't: they would pile up in the config.</summary>
+    public bool Counted { get; init; } = true;
+    /// <summary>A copied item: running it pastes into the app that was in use.</summary>
+    public ClipEntry? Clip { get; init; }
+}
 
 /// <summary>
 /// macOS Spotlight on Alt+Space: a centered glass search box that opens apps, Settings pages and
-/// system actions, does quick math and falls back to web/file search. Keyboard only: ↑/↓, Enter, Esc.
+/// system actions, switches windows, finds files and copied items, runs short commands and does quick math
+/// (<see cref="SpotlightSources"/>). Keyboard only: ↑/↓, Enter, Esc.
 /// </summary>
 internal sealed class SpotlightWindow : Window
 {
@@ -32,8 +42,13 @@ internal sealed class SpotlightWindow : Window
     private readonly TextBox box;
     private readonly StackPanel list = new();
     private readonly Border divider;
+    private readonly List<Border> rows = new(); // the list also holds headings
+    private readonly IntPtr previous; // the window in use before Spotlight: copied items are pasted there
     private List<SpotlightItem> results = new();
-    private int selected;
+    private List<SpotlightItem> indexed = new();
+    private List<SpotlightItem>? commands;
+    private readonly DispatcherTimer indexDelay = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private int selected = -1;
     private bool closing;
 
     private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
@@ -42,15 +57,17 @@ internal sealed class SpotlightWindow : Window
     {
         if (current != null) { current.Dismiss(); return; }
         LoadAppsAsync(); // refreshed on every open so newly installed apps show up
-        current = new SpotlightWindow(cfg);
+        SpotlightSources.LoadRecentAsync(() => current?.Refresh());
+        current = new SpotlightWindow(cfg, Native.GetForegroundWindow());
         current.Show();
         current.Activate();
         current.box.Focus();
     }
 
-    private SpotlightWindow(DocaConfig cfg)
+    private SpotlightWindow(DocaConfig cfg, IntPtr previous)
     {
         this.cfg = cfg;
+        this.previous = previous;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
@@ -80,7 +97,7 @@ internal sealed class SpotlightWindow : Window
         TextOptions.SetTextFormattingMode(box, TextFormattingMode.Ideal);
         var placeholder = new TextBlock
         {
-            Text = "Pesquisar apps, configurações, contas…", FontSize = Look.Large, FontFamily = display, Opacity = 0.55,
+            Text = "Pesquisar apps, janelas, arquivos, comandos…", FontSize = Look.Large, FontFamily = display, Opacity = 0.55,
             VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Margin = new Thickness(2, 0, 0, 0),
         };
         TextOptions.SetTextFormattingMode(placeholder, TextFormattingMode.Ideal);
@@ -107,13 +124,18 @@ internal sealed class SpotlightWindow : Window
         box.TextChanged += (_, _) =>
         {
             placeholder.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            indexed = new();
             Search();
+            indexDelay.Stop();
+            indexDelay.Start();
         };
+        indexDelay.Tick += (_, _) => { indexDelay.Stop(); SearchIndex(); };
         PreviewKeyDown += OnKey;
         Deactivated += (_, _) => Dismiss();
-        Closing += (_, _) => { closing = true; if (current == this) current = null; };
+        Closing += (_, _) => { closing = true; indexDelay.Stop(); if (current == this) current = null; };
         SourceInitialized += (_, _) => MakeGlass();
         SizeChanged += (_, _) => Place();
+        Search();
     }
 
     /// <summary>Rounded, with the island's near-black: acrylic alone turned into a flat gray slab over dark windows.</summary>
@@ -167,10 +189,10 @@ internal sealed class SpotlightWindow : Window
                 Select(selected + 1);
                 break;
             case Key.Up:
-                Select(selected - 1);
+                Select(selected < 0 ? results.Count - 1 : selected - 1);
                 break;
             case Key.Enter:
-                if (results.Count > 0) Run(results[selected]);
+                if (selected >= 0 && selected < results.Count) Run(results[selected]);
                 break;
             default:
                 return;
@@ -182,57 +204,126 @@ internal sealed class SpotlightWindow : Window
 
     private void Search()
     {
-        string q = Normalize(box.Text.Trim());
-        results = q.Length == 0 ? new() : Rank(box.Text.Trim(), q);
-        selected = 0;
+        string raw = box.Text.Trim(), q = Normalize(raw);
+        if (q.Length == 0) { Suggest(); return; }
+        Show(Rank(raw, q), 0);
+    }
+
+    /// <summary>
+    /// Before typing: the apps opened most from here, then recent files. Nothing starts selected, so an
+    /// Enter pressed too early doesn't open something by accident.
+    /// </summary>
+    private void Suggest()
+    {
+        var habits = (apps ?? new()).Concat(BuiltIns())
+            .Where(it => cfg.SpotlightUsage.GetValueOrDefault(it.Id) > 0)
+            .OrderByDescending(it => cfg.SpotlightUsage[it.Id])
+            .Take(4).ToList();
+        Show(habits.Concat(SpotlightSources.Recent.Take(MaxResults - 1 - habits.Count)).ToList(), -1, habits.Count);
+    }
+
+    /// <param name="habits">With suggestions: how many of the first items are frequent apps (the rest are recent files).</param>
+    private void Show(List<SpotlightItem> items, int select, int habits = -1)
+    {
+        results = items;
         list.Children.Clear();
-        for (int i = 0; i < results.Count; i++) list.Children.Add(BuildRow(results[i], i));
-        divider.Visibility = list.Visibility = results.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Select(0);
+        rows.Clear();
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (habits >= 0 && (i == 0 || i == habits)) list.Children.Add(Heading(i < habits ? "Mais usados" : "Arquivos recentes"));
+            var row = BuildRow(items[i], i);
+            rows.Add(row);
+            list.Children.Add(row);
+        }
+        divider.Visibility = list.Visibility = items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        selected = -1;
+        if (select >= 0) Select(select);
+    }
+
+    private static TextBlock Heading(string text) =>
+        new() { Text = text, FontSize = Look.Small, Opacity = 0.6, Margin = new Thickness(10, 6, 0, 4) };
+
+    /// <summary>
+    /// A source arrived late (apps, recent files, index): searches again keeping the chosen row. The first row
+    /// is only kept with <paramref name="keepFirst"/> (it was selected by itself, and a better match may come).
+    /// </summary>
+    private void Refresh(bool keepFirst = false)
+    {
+        if (closing) return;
+        var chosen = selected >= (keepFirst ? 0 : 1) && selected < results.Count ? results[selected] : null;
+        Search();
+        // Copied items share an id; the name tells them apart.
+        int again = chosen == null ? -1 : results.FindIndex(r => r.Id == chosen.Id && r.Name == chosen.Name);
+        if (again > 0) Select(again);
+    }
+
+    private async void SearchIndex()
+    {
+        string typed = box.Text;
+        var found = await SpotlightSources.IndexedAsync(typed);
+        if (closing || box.Text != typed || found.Count == 0) return;
+        indexed = found;
+        // An Enter already on its way must open what was on screen, unless that was only the web fallback.
+        Refresh(keepFirst: results.Count > 0 && results[0].Id != "web");
     }
 
     private List<SpotlightItem> Rank(string raw, string q)
     {
         var found = new List<SpotlightItem>();
         if (Calculate(raw) is { } calc) found.Add(calc);
+        if (SpotlightSources.Typed(cfg, q) is { } typed) found.Add(typed);
+        commands ??= SpotlightSources.Commands(cfg);
 
-        var candidates = (apps ?? new()).Concat(BuiltIns());
-        found.AddRange(candidates
-            .Select(it => (it, score: Score(it, q)))
+        IEnumerable<(SpotlightItem it, int score)> Best(IEnumerable<SpotlightItem> items, int bonus, int max) => items
+            .Select(it => (it, score: Match(it.Name, it.Keywords, q)))
             .Where(x => x.score > 0)
-            .OrderByDescending(x => x.score)
-            .ThenBy(x => x.it.Name.Length)
+            .Select(x => (x.it, score: x.score + bonus + Math.Min(cfg.SpotlightUsage.GetValueOrDefault(x.it.Id), 10) * 2))
+            .OrderByDescending(x => x.score).ThenBy(x => x.it.Name.Length)
+            .Take(max);
+
+        // Each kind has a ceiling, or one of them (files, usually) would take the whole list.
+        var candidates = Best((apps ?? new()).Concat(BuiltIns()), 0, MaxResults)
+            .Concat(Best(commands.Where(c => found.All(f => f.Name != c.Name)), 0, 4))
+            .Concat(Best(SpotlightSources.Windows(), 5, 3))
+            // Below anything matched by name: a file called "chrome-…" must not take Chrome's place.
+            // Files opened lately come before the rest of the index.
+            .Concat(Best(SpotlightSources.Recent, 0, 3).Select(x => (x.it, 35 + x.score / 25))
+                .Concat(Best(indexed, 0, 3).Select(x => (x.it, 30 + x.score / 25)))
+                .DistinctBy(x => x.it.Id).Take(3))
+            .Concat(SpotlightSources.Copied(q).Select(c => (c, 32)));
+        found.AddRange(candidates
+            .OrderByDescending(x => x.Item2)
             .Take(MaxResults - 2 - found.Count)
-            .Select(x => x.it));
+            .Select(x => x.Item1));
 
         string text = raw;
         found.Add(new SpotlightItem("web", $"Pesquisar “{text}” na web", "Navegador padrão", null, "", "",
-            () => Shell.Open("https://www.google.com/search?q=" + Uri.EscapeDataString(text))));
+            () => Shell.Open("https://www.google.com/search?q=" + Uri.EscapeDataString(text))) { Counted = false });
         found.Add(new SpotlightItem("files", $"Procurar arquivos com “{text}”", "Explorador de Arquivos", null, "", "",
-            () => Shell.Open("explorer.exe", "\"search-ms:query=" + Uri.EscapeDataString(text) + "\"")));
+            () => Shell.Open("explorer.exe", "\"search-ms:query=" + Uri.EscapeDataString(text) + "\"")) { Counted = false });
         return found;
     }
 
     /// <summary>
     /// Accent-insensitive: name prefix beats word prefix beats initials ("vsc" → Visual Studio Code)
-    /// beats substring beats keywords. Items opened often get a bonus so habits win ties.
+    /// beats substring beats keywords. Several words match in any order when each starts a word.
     /// </summary>
-    private int Score(SpotlightItem it, string q)
+    internal static int Match(string text, string keywords, string q)
     {
-        string name = Normalize(it.Name);
+        string name = Normalize(text);
         var words = name.Split(new[] { ' ', '-', '_', '.', '(', ')' }, StringSplitOptions.RemoveEmptyEntries);
-        int s = name == q ? 100
-              : name.StartsWith(q) ? 80
-              : words.Any(w => w.StartsWith(q)) ? 60
-              : q.Length > 1 && string.Concat(words.Select(w => w[0])).StartsWith(q) ? 50
-              : name.Contains(q) ? 40
-              : Normalize(it.Keywords).Split(' ').Any(k => k.StartsWith(q)) ? 30
-              : 0;
-        if (s == 0) return 0;
-        return s + Math.Min(cfg.SpotlightUsage.GetValueOrDefault(it.Id), 10) * 2;
+        var typed = q.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return name == q ? 100
+             : name.StartsWith(q) ? 80
+             : words.Any(w => w.StartsWith(q)) ? 60
+             : typed.Length > 1 && typed.All(t => words.Any(w => w.StartsWith(t))) ? 55
+             : q.Length > 1 && string.Concat(words.Select(w => w[0])).StartsWith(q) ? 50
+             : name.Contains(q) ? 40
+             : Normalize(keywords).Split(' ').Any(k => k.StartsWith(q)) ? 30
+             : 0;
     }
 
-    private static string Normalize(string s)
+    internal static string Normalize(string s)
     {
         var sb = new StringBuilder(s.Length);
         foreach (char c in s.Normalize(NormalizationForm.FormD))
@@ -247,7 +338,11 @@ internal sealed class SpotlightWindow : Window
         g.ColumnDefinitions.Add(new ColumnDefinition());
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        if (it.IconSource != null)
+        if (it.Clip?.Thumb is { } thumb)
+        {
+            g.Children.Add(new Image { Source = thumb, Width = 28, Height = 28, HorizontalAlignment = HorizontalAlignment.Left });
+        }
+        else if (it.IconSource != null)
         {
             var img = new Image { Width = 28, Height = 28, HorizontalAlignment = HorizontalAlignment.Left };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
@@ -265,7 +360,7 @@ internal sealed class SpotlightWindow : Window
         Grid.SetColumn(texts, 1);
         g.Children.Add(texts);
         // Shown on the selected row only (Select): the keyboard is the way through this list.
-        var enter = new TextBlock { Text = it.Id == "calc" ? "Enter copia" : "Enter abre", FontSize = Look.Small, Opacity = 0.85, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0), Visibility = Visibility.Hidden };
+        var enter = new TextBlock { Text = it.Verb, FontSize = Look.Small, Opacity = 0.85, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0), Visibility = Visibility.Hidden };
         Grid.SetColumn(enter, 2);
         g.Children.Add(enter);
 
@@ -280,9 +375,9 @@ internal sealed class SpotlightWindow : Window
     {
         if (results.Count == 0) return;
         selected = (index + results.Count) % results.Count;
-        for (int i = 0; i < list.Children.Count; i++)
+        for (int i = 0; i < rows.Count; i++)
         {
-            var row = (Border)list.Children[i];
+            var row = rows[i];
             row.Background = i == selected ? selectedBrush : Brushes.Transparent;
             var cells = ((Grid)row.Child).Children;
             cells[^1].Visibility = i == selected ? Visibility.Visible : Visibility.Hidden;
@@ -291,11 +386,45 @@ internal sealed class SpotlightWindow : Window
 
     private void Run(SpotlightItem it)
     {
-        cfg.SpotlightUsage[it.Id] = cfg.SpotlightUsage.GetValueOrDefault(it.Id) + 1;
-        cfg.Save();
+        if (it.Clip != null) { Paste(it.Clip); return; }
+        if (it.Counted)
+        {
+            cfg.SpotlightUsage[it.Id] = cfg.SpotlightUsage.GetValueOrDefault(it.Id) + 1;
+            cfg.Save();
+        }
         Dismiss();
         try { it.Run(); } catch (Exception ex) { App.Log(ex); }
     }
+
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+
+    /// <summary>
+    /// Copies the item and presses Ctrl+V in the window that was in use. Spotlight stays open until the keys
+    /// are up: with Enter still down, its auto-repeat would land in that window and could send a half-written
+    /// message. If focus didn't go back there, nothing is typed and the island says to paste by hand.
+    /// </summary>
+    private async void Paste(ClipEntry e)
+    {
+        if (pasting) return;
+        pasting = true;
+        for (int i = 0; i < 200 && new[] { 0x0D /* Enter */, 0x10 /* Shift */, 0x11 /* Ctrl */, 0x12 /* Alt */ }.Any(k => (GetAsyncKeyState(k) & 0x8000) != 0); i++)
+            await Task.Delay(10);
+        if (closing) return; // dismissed meanwhile
+        ClipboardHistory.Copy(e);
+        Dismiss();
+        Native.GetWindowThreadProcessId(previous, out uint pid);
+        bool usable = previous != IntPtr.Zero && pid != Environment.ProcessId && WindowTracker.IsAppWindow(previous);
+        if (usable)
+        {
+            Shell.Focus(previous);
+            for (int i = 0; i < 30 && Native.GetForegroundWindow() != previous; i++) await Task.Delay(10);
+            await Task.Delay(40); // the app gives focus back to its own text field
+        }
+        if (usable && Native.GetForegroundWindow() == previous) Shell.SendKeys(0x11, 0x56);
+        else Island.Notify(new StatusActivity(ExtraGlyphs.Done, "Copiado", "Cole com Ctrl+V", true));
+    }
+
+    private bool pasting;
 
     #endregion
 
@@ -319,7 +448,7 @@ internal sealed class SpotlightWindow : Window
             double d = Convert.ToDouble(v, CultureInfo.InvariantCulture);
             if (double.IsNaN(d) || double.IsInfinity(d)) return null;
             string text = d.ToString("#,##0.##########", CultureInfo.GetCultureInfo("pt-BR"));
-            return new SpotlightItem("calc", "= " + text, "Resultado da conta", null, "", "", () => Clipboard.SetText(text));
+            return new SpotlightItem("calc", "= " + text, "Resultado da conta", null, "", "", () => Clipboard.SetText(text)) { Verb = "Enter copia", Counted = false };
         }
         catch { return null; }
     }
@@ -401,7 +530,7 @@ internal sealed class SpotlightWindow : Window
                 loadingApps = false;
                 if (found.Count == 0) return;
                 apps = found.GroupBy(a => a.Id).Select(g => g.First()).ToList();
-                if (current != null && current.box.Text.Trim().Length > 0) current.Search();
+                current?.Refresh();
             });
         }) { IsBackground = true, Name = "Doca.SpotlightApps" };
         t.SetApartmentState(ApartmentState.STA);

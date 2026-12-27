@@ -23,7 +23,7 @@
     <!-- A shell runs all day: favor a small footprint over GC throughput. -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <ServerGarbageCollection>false</ServerGarbageCollection>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <!-- WFO0003: WinForms analyzer about DPI settings in app.manifest; this is a WPF app, the manifest is right. -->
     <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
   </PropertyGroup>

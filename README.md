@@ -45,7 +45,7 @@ Antes de publicar uma mudança grande, passe pela [lista de testes](TESTES.md).
 - **Barra de menu** (uma por tela): menus do app em foco, ícones da bandeja (inclusive os escondidos), painéis próprios de calendário, som (volume e saída), Wi-Fi e Bluetooth.
 - **Central de Controle**: Wi-Fi, Bluetooth, modo escuro, projetar, brilho de cada monitor (DDC/CI), volume e música.
 - **Música tocando** na barra (Spotify, YouTube…) com capa, tempo e controles.
-- **Spotlight** (Alt+Espaço ou a lupa da barra): apps, páginas de Configurações, ações do sistema, contas rápidas e busca na web/arquivos.
+- **Spotlight** (Alt+Espaço ou a lupa da barra): apps, janelas abertas, arquivos (recentes e do índice do Windows), itens copiados (Enter cola no app em uso), páginas de Configurações, contas e busca na web. Comandos: `timer 10`, `timer 1h30`, `volume 30`, `mudo`, `microfone`, o nome de uma saída de som, `pausar`. Antes de digitar, mostra os mais usados e os arquivos recentes.
 - Some só na tela que tem um app em tela cheia; cantos arredondados; Alt+` alterna janelas do mesmo app.
 - Tudo configurável em **Preferências** (logo da barra → Preferências do Doca…).
 
@@ -82,7 +82,8 @@ As preferências (`config.json`) são gravadas sem nunca deixar o arquivo pela m
 | `Flyouts.cs` | Painéis de calendário, som, Wi-Fi e Bluetooth |
 | `ControlCenter.cs` | Central de Controle, brilho por DDC/CI (`DdcMonitor`), modo escuro (`Theme`) |
 | `Media.cs` | Música tocando (`NowPlaying`, API de mídia do Windows) e o player dos painéis |
-| `Spotlight.cs` | Busca do Alt+Espaço (apps do Menu Iniciar, Configurações, contas) |
+| `Spotlight.cs` | Busca do Alt+Espaço: janela, ordem dos resultados, apps do Menu Iniciar, Configurações, contas |
+| `SpotlightSources.cs` | O que mais a busca encontra: janelas, arquivos, copiados e comandos |
 | `AppMenus.cs` | Menus do app (Win32, UI Automation ou menus padrão) |
 | `JumpList.cs`, `LoginItems.cs` | Jump Lists dos apps no botão direito da Dock; "Abrir ao Iniciar Sessão" |
 | `WindowTracker.cs` | Janelas abertas e tela cheia por monitor (WinEvent hooks) |

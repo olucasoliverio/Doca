@@ -229,7 +229,7 @@ internal sealed class SettingsWindow : Window
                 () => Startup.Enabled, _ => Startup.Toggle()),
             Toggle("Esconder a barra de tarefas do Windows", "Ela volta quando você sai do Doca.",
                 () => cfg.HideTaskbar, v => { cfg.HideTaskbar = v; Changed(Apply.Taskbar); }),
-            Toggle("Spotlight com Alt+Espaço", "Busca rápida de apps, configurações e contas.",
+            Toggle("Spotlight com Alt+Espaço", "Busca de apps, janelas, arquivos e copiados, com comandos como “timer 10”.",
                 () => cfg.Spotlight, v => { cfg.Spotlight = v; Changed(Apply.Hotkeys); })),
         Advanced(() => new UIElement[]
         {

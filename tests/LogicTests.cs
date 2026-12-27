@@ -71,3 +71,76 @@ public class TabOrderTests
     [Fact]
     public void No_tab_is_lost_in_the_new_order() => Assert.Equal(DocaConfig.OldDefaultTabs.Order(), DocaConfig.DefaultTabs.Order());
 }
+
+public class SpotlightTests
+{
+    [Theory]
+    [InlineData("timer 10", 600)]
+    [InlineData("timer 90", 5400)]
+    [InlineData("timer 90s", 90)]
+    [InlineData("timer 1h30", 5400)]
+    [InlineData("timer 2 min 30", 150)]
+    [InlineData("timer 10 minutos", 600)]
+    [InlineData("10 min", 600)]
+    [InlineData("2h", 7200)]
+    public void Reads_a_timer(string q, int seconds) => Assert.Equal(seconds, SpotlightSources.ParseTimer(q)?.TotalSeconds);
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("timer")]
+    [InlineData("timer 0")]
+    [InlineData("timer 99h")]
+    [InlineData("10")]
+    [InlineData("10 m")]
+    [InlineData("7 mico")]
+    [InlineData("90 dias")]
+    [InlineData("timeramente 3")]
+    public void Ignores_what_is_not_a_timer(string q) => Assert.Null(SpotlightSources.ParseTimer(q));
+
+    [Theory]
+    [InlineData("volume 30", 30)]
+    [InlineData("vol 5%", 5)]
+    [InlineData("volume 0", 0)]
+    [InlineData("volume 101", null)]
+    [InlineData("volume", null)]
+    public void Reads_a_volume(string q, int? percent) => Assert.Equal(percent, SpotlightSources.ParseVolume(q));
+
+    [Fact]
+    public void Spells_the_time() => Assert.Equal("1 h 30 min", SpotlightSources.Spell(TimeSpan.FromMinutes(90)));
+
+    [Theory]
+    [InlineData("Relatório - Google Chrome", "Google Chrome", "Relatório")]
+    [InlineData("Google Chrome", "Google Chrome", "Google Chrome")]
+    [InlineData("a - b", "Code", "a - b")]
+    public void Drops_the_app_name_from_titles(string title, string app, string shown) => Assert.Equal(shown, SpotlightSources.TrimAppName(title, app));
+
+    [Fact]
+    public void Index_search_only_carries_letters_and_digits()
+    {
+        Assert.Equal("\"nota*\" AND \"fiscal*\"", SpotlightSources.IndexCondition("nota' fiscal\")"));
+        Assert.Null(SpotlightSources.IndexCondition("ab"));
+        Assert.Null(SpotlightSources.IndexCondition("'\")"));
+    }
+
+    [Theory]
+    [InlineData(@"C:\p\node_modules\a.ts", true)]
+    [InlineData(@"C:\Users\x\.git\config", true)]
+    [InlineData(@"C:\Users\x\Documents\binario.pdf", false)]
+    public void Skips_folders_programs_fill(string path, bool noise) => Assert.Equal(noise, SpotlightSources.IsNoise(path));
+
+    [Theory]
+    [InlineData("file:C:/Users/x/Nota fiscal.pdf", @"C:\Users\x\Nota fiscal.pdf")]
+    [InlineData("file://servidor/pasta/a.txt", @"\\servidor\pasta\a.txt")]
+    [InlineData("mapi://caixa/1", null)]
+    public void Turns_an_index_address_into_a_path(string url, string? path) => Assert.Equal(path, SpotlightSources.IndexedPath(url));
+
+    [Fact]
+    public void Ranks_matches()
+    {
+        int M(string name, string q) => SpotlightWindow.Match(name, "", q);
+        Assert.True(M("Chrome", "chr") > M("Google Chrome", "chr"));
+        Assert.True(M("Google Chrome", "chr") > M("Synchro", "chr"));
+        Assert.True(M("Relatório de vendas", "vendas rel") > 0);
+        Assert.Equal(0, M("Relatório", "vendas"));
+    }
+}
